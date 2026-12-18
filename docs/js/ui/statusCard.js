@@ -26,20 +26,26 @@ export function mountStatusCard(root, { controller }) {
 
   const card = (title, ...kids) => h('div', { class: 'card' }, h('h3', { class: 'card-title' }, title), ...kids);
 
-  replaceChildren(
-    root,
-    h(
-      'div',
-      { class: 'grid grid-4' },
+  const emptyDetail = h('p', { class: 'hint' });
+  const emptyBtn = h('button', { type: 'button', class: 'btn btn-primary', onClick: () => document.querySelector('#tab-settings')?.click() }, 'Open Settings');
+  const empty = h('div', { class: 'card empty-state', hidden: true }, h('h3', { class: 'card-title' }, 'Not connected - choose a transport in Settings'), emptyDetail, h('div', { class: 'row' }, emptyBtn));
+  const grid = h(
+    'div',
+    { class: 'grid grid-4' },
       card('Printhead temperature', temp, tempSub, tempFlag),
       card('Paper level', paperPct, h('div', { class: 'bar', role: 'progressbar', 'aria-label': 'Paper level' }, paperFill), paperSub),
       card('Printer', online, conn, via),
       card('Printer queue', queue, queueSub)
-    ),
-    errorBox
   );
+  replaceChildren(root, empty, grid, errorBox);
 
   function render(s) {
+    const idle = s.connection === 'disconnected';
+    empty.hidden = !idle;
+    grid.hidden = idle;
+    if (idle) {
+      emptyDetail.textContent = `Selected: ${controller.transport ? controller.transport.describe() : 'none'}. Press Connect in the header to use it, or pick another transport in Settings. Nothing is shown here until a printer answers.`;
+    }
     if (s.temperature === null) {
       temp.textContent = 'n/a';
       temp.className = 'big is-unknown';
@@ -65,10 +71,16 @@ export function mountStatusCard(root, { controller }) {
       paperFill.className = `bar-fill ${paperClass(s.paperLevel)}`;
       paperSub.textContent = s.paperLevel < 10 ? 'Replace the roll now' : s.paperLevel < 30 ? 'Running low' : 'OK';
     }
-    online.textContent = s.isOnline ? 'Online' : 'Offline';
-    online.className = `big ${s.isOnline ? 'is-ok' : 'is-critical'}`;
+    if (s.isOnline && s.reportsUnknown) {
+      // A server answered but CORS hides the reply: not the same as offline.
+      online.textContent = 'Reachable';
+      online.className = 'big is-unknown';
+    } else {
+      online.textContent = s.isOnline ? 'Online' : 'Offline';
+      online.className = `big ${s.isOnline ? 'is-ok' : 'is-critical'}`;
+    }
     conn.textContent = `Connection: ${CONNECTION_TEXT[s.connection] || s.connection}`;
-    via.textContent = s.reportsUnknown ? 'Reachable, detailed status unavailable' : controller.transport ? controller.transport.describe() : '';
+    via.textContent = s.reportsUnknown ? 'Status unreadable (CORS): temperature, paper and errors unknown' : controller.transport ? controller.transport.describe() : '';
     queue.textContent = String(s.printQueueLength);
     queueSub.textContent = `Pending job${s.printQueueLength === 1 ? '' : 's'}`;
     errorBox.hidden = !s.errorState;

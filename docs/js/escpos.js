@@ -188,17 +188,3 @@ export function formatHexDump(bytes) {
   }
   return lines.join('\n');
 }
-
-/** Human description of a byte sequence (used by the demo printer). */
-export function describeBytes(bytes) {
-  const b = bytes;
-  if (b.length === 3 && b[0] === ESC && b[1] === 0x42) return `Beep (duration ${b[2]})`;
-  if (b.length === 6 && b[0] === ESC && b[1] === 0x37) return `Heat ${b[2]}, speed ${b[5]}`;
-  if (b.length === 3 && b[0] === ESC && b[1] === 0x34) return `Speed ${b[2]}`;
-  if (b.length === 3 && b[0] === GS && b[1] === 0x56) return b[2] === 1 ? 'Partial cut' : 'Full cut';
-  if (b.length === 3 && b[0] === ESC && b[1] === 0x64) return `Feed ${b[2]} line${b[2] === 1 ? '' : 's'}`;
-  if (b.length === 2 && b[0] === ESC && b[1] === 0x40) return 'Reset';
-  if (b.length === 3 && b[0] === GS && b[1] === 0x72) return 'Status query';
-  if (b.length > 0 && b.every((x) => x === LF || (x >= 0x20 && x < 0x7f))) return 'Text';
-  return `${b.length} raw bytes`;
-}

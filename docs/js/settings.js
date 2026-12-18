@@ -1,11 +1,11 @@
-/** Settings defaults and validation. */
+/** Settings defaults and validation. Unknown transport ids (including the removed 'demo') fall back to 'http'. */
 
-export const TRANSPORT_IDS = ['demo', 'http', 'webusb', 'webserial'];
+export const TRANSPORT_IDS = ['http', 'webusb', 'webserial'];
 export const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  transport: 'demo',
-  httpHost: '10.32.6.93',
+  transport: 'http',
+  httpHost: '10.32.0.204',
   httpPort: 80,
   httpTimeoutMs: 5000,
   serialBaud: 9600,
@@ -24,7 +24,9 @@ const clampInt = (v, min, max, fallback) => {
 export function sanitizeSettings(input = {}) {
   const d = DEFAULT_SETTINGS;
   const src = input && typeof input === 'object' ? input : {};
-  const host = typeof src.httpHost === 'string' ? src.httpHost.trim() : d.httpHost;
+  let host = typeof src.httpHost === 'string' ? src.httpHost.trim() : d.httpHost;
+  // Settings saved by an older build that had a simulator: that build's placeholder host is not a real printer.
+  if (src.transport === 'demo' && host === '10.32.6.93') host = d.httpHost;
   return {
     transport: TRANSPORT_IDS.includes(src.transport) ? src.transport : d.transport,
     httpHost: /^[A-Za-z0-9._:\-\[\]]+$/.test(host) ? host : d.httpHost,

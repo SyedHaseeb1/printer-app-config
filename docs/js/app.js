@@ -1,7 +1,7 @@
 /** Entry point: wires storage, controller and UI together. */
 import { Storage } from './storage.js';
 import { PrinterController } from './printer.js';
-import { transportAdvisory, transportUnsupportedReason } from './transports/index.js';
+import { transportUnsupportedReason } from './transports/index.js';
 import { h, replaceChildren } from './ui/dom.js';
 import { mountStatusCard } from './ui/statusCard.js';
 import { mountChart } from './ui/chart.js';
@@ -109,8 +109,7 @@ function setupBanner(controller) {
   function render() {
     const s = controller.getSettings();
     const unsupported = transportUnsupportedReason(s.transport);
-    const advisory = transportAdvisory(s);
-    const msgs = [unsupported, advisory].filter(Boolean);
+    const msgs = [unsupported].filter(Boolean);
     banner.hidden = msgs.length === 0;
     replaceChildren(banner, msgs.map((m) => h('p', {}, m)));
   }

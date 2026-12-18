@@ -4,7 +4,8 @@ import { HIGH_TEMP_C, WARN_TEMP_C, CRITICAL_PAPER, LOW_PAPER } from '../printer.
 /** Alerts derived from the live state (same rules as the old Alerts component). */
 export function computeAlerts(s) {
   const a = [];
-  if (!s.isOnline) {
+  // Not connected (nothing selected yet, or the user disconnected) is not an outage; only report offline once we tried.
+  if (!s.isOnline && s.connection !== 'disconnected' && s.connection !== 'connecting') {
     a.push({ id: 'offline', level: 'critical', title: 'Printer offline', message: 'The printer is not responding. Check connection and power.' });
   }
   if (s.temperature !== null) {

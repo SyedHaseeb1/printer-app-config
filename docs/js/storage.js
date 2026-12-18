@@ -95,9 +95,20 @@ export class Storage {
     return sanitizeSettings(this._read('settings', DEFAULT_SETTINGS));
   }
 
+  /** True once the user has saved settings in this browser (as opposed to running on defaults). */
+  hasSavedSettings() {
+    if (this.cache.__saved === true) return true;
+    try {
+      return this.backend.getItem(PREFIX + 'settings') !== null;
+    } catch {
+      return false;
+    }
+  }
+
   saveSettings(settings) {
     const clean = sanitizeSettings(settings);
     this._write('settings', clean);
+    this.cache.__saved = true; // also true for the in-memory fallback backend
     return clean;
   }
 
@@ -198,6 +209,7 @@ export class Storage {
   /** Remove everything including settings. */
   clearAll() {
     this.clearData();
+    delete this.cache.__saved;
     for (const key of ['settings', 'seq']) {
       delete this.cache[key];
       try {

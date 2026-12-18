@@ -1,11 +1,11 @@
 import { h, replaceChildren } from './dom.js';
-import { TRANSPORTS, transportAdvisory } from '../transports/index.js';
+import { TRANSPORTS } from '../transports/index.js';
+import { HttpTransport, isMixedContentSetup } from '../transports/http.js';
 import { BAUD_RATES } from '../settings.js';
 
 export function mountSettings(root, { controller, storage }) {
   const s0 = controller.getSettings();
   const status = h('p', { class: 'hint', 'aria-live': 'polite' }, '');
-  const advisory = h('div', { class: 'alert alert-warning', hidden: true, role: 'alert' });
   const storageNote = h('p', { class: 'hint' }, storage.persistent ? '' : 'localStorage is unavailable here; data is kept in memory only and will be lost on reload.');
 
   // Transport choice
@@ -33,35 +33,66 @@ export function mountSettings(root, { controller, storage }) {
   const retention = h('input', { type: 'number', id: 'retention', min: 1, max: 30, value: s0.retentionDays });
 
   const field = (label, input, hint) => h('div', { class: 'field' }, h('label', { for: input.id }, label), input, hint ? h('p', { class: 'hint' }, hint) : null);
-  const httpBox = h('div', { class: 'subpanel', dataset: { for: 'http' } }, field('Host', host), field('Port', port), field('Request timeout (ms)', timeout));
+  const target = h('p', { class: 'target' });
+  const pageNote = h('p', { class: 'hint' });
+  const testResult = h('div', { class: 'test-result', hidden: true, role: 'status', 'aria-live': 'polite' });
+  const testBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-small', onClick: runTest }, 'Test connection');
+  const httpBox = h(
+    'div',
+    { class: 'subpanel', dataset: { for: 'http' } },
+    field('Host', host),
+    field('Port', port),
+    field('Request timeout (ms)', timeout),
+    target,
+    pageNote,
+    h('div', { class: 'row' }, testBtn),
+    testResult
+  );
   const serialBox = h('div', { class: 'subpanel', dataset: { for: 'webserial' } }, field('Baud rate', baud, 'Most thermal printers use 9600 or 115200.'));
   const usbBox = h('div', { class: 'subpanel', dataset: { for: 'webusb' } }, h('label', { class: 'check', for: 'usb-all' }, usbAll, 'Show all USB devices in the picker (not only printer-class)'));
 
-  // Demo simulator
-  const sim = (label, what, cls = 'btn btn-ghost btn-small') => h('button', { type: 'button', class: cls, onClick: () => {
-    if (controller.transport && controller.transport.simulate) {
-      controller.transport.simulate(what);
-      controller.poller.pollNow();
-    }
-  } }, label);
-  const demoBox = h(
-    'div',
-    { class: 'subpanel', dataset: { for: 'demo' } },
-    h('p', { class: 'hint' }, 'Simulator controls:'),
-    h('div', { class: 'row' }, sim('Refill paper', 'refill'), sim('Drain paper to 8%', 'drain'), sim('Inject fault', 'fault'), sim('Clear fault', 'clearFault'), sim('Go offline', 'offline'), sim('Go online', 'online'))
-  );
-  const boxes = [httpBox, serialBox, usbBox, demoBox];
+  const boxes = [httpBox, serialBox, usbBox];
 
   const selected = () => radios.find((r) => r.input.checked).t.id;
   function refreshBoxes() {
     const id = selected();
     for (const b of boxes) b.hidden = b.dataset.for !== id;
-    const msg = transportAdvisory({ transport: id, httpHost: host.value.trim() });
-    advisory.hidden = !msg;
-    advisory.textContent = msg || '';
+    renderTarget();
+  }
+
+  const httpConfig = () => ({ host: host.value.trim(), port: Number(port.value) || 80, timeoutMs: Number(timeout.value) || 5000 });
+
+  function renderTarget() {
+    const t = new HttpTransport(httpConfig());
+    target.textContent = `Target: GET ${t.statusUrl} and POST ${t.rawUrl}`;
+    pageNote.textContent = isMixedContentSetup(location.protocol, t.host)
+      ? 'This page is on https and the printer is plain http. Whether the browser allows that depends on its settings. Press Test connection to see.'
+      : '';
+  }
+
+  const TEST_LABEL = {
+    reachable: 'Reachable',
+    unreadable: 'Reachable, status unreadable (CORS)',
+    blocked: 'Blocked or unreachable (mixed content likely)',
+    timeout: 'Timeout',
+    unreachable: 'Not reachable',
+    'http-error': 'Printer answered with an error',
+    'bad-response': 'Reachable, status is not JSON',
+  };
+
+  async function runTest() {
+    testBtn.disabled = true;
+    testResult.hidden = false;
+    testResult.className = 'test-result';
+    testResult.textContent = `Testing GET ${new HttpTransport(httpConfig()).statusUrl} ...`;
+    const r = await new HttpTransport(httpConfig()).probe();
+    const kind = r.result === 'reachable' ? 'ok' : r.result === 'unreadable' || r.result === 'bad-response' ? 'warn' : 'bad';
+    testResult.className = `test-result test-${kind}`;
+    replaceChildren(testResult, h('strong', {}, TEST_LABEL[r.result] || r.result), h('p', {}, r.message));
+    testBtn.disabled = false;
   }
   for (const r of radios) r.input.addEventListener('change', refreshBoxes);
-  host.addEventListener('input', refreshBoxes);
+  for (const el of [host, port, timeout]) el.addEventListener('input', renderTarget);
 
   const save = h('button', { type: 'button', class: 'btn btn-primary', onClick: async () => {
     await controller.updateSettings({
@@ -83,7 +114,7 @@ export function mountSettings(root, { controller, storage }) {
 
   replaceChildren(
     root,
-    h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Printer connection'), h('div', { class: 'choices' }, radios.map((r) => r.el)), advisory, httpBox, serialBox, usbBox, demoBox),
+    h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Printer connection'), h('div', { class: 'choices' }, radios.map((r) => r.el)), httpBox, serialBox, usbBox),
     h('div', { class: 'card' }, h('h3', { class: 'card-title' }, 'Polling and storage'), field('Polling interval (ms)', poll, 'Minimum 1000. Default 2000.'), field('Keep data for (days)', retention, 'Older jobs, errors and temperature samples are deleted automatically.'), storageNote),
     h('div', { class: 'row' }, save, clear),
     status

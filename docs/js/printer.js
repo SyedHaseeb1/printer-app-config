@@ -67,7 +67,8 @@ export class PrinterController extends Emitter {
     this._pruneTimer = setInterval(() => {
       this.storage.prune(this.settings.retentionDays);
     }, 10 * 60 * 1000);
-    await this._setupTransport();
+    // Defaults are not a configuration: wait for the user (Connect or Save settings) on a first visit.
+    await this._setupTransport({ auto: this.storage.hasSavedSettings() });
     this.poller.start();
   }
 
@@ -79,7 +80,11 @@ export class PrinterController extends Emitter {
   }
 
   // -- transport -------------------------------------------------------------
-  async _setupTransport() {
+  /**
+   * @param {{auto:boolean}} opts  auto=false leaves the transport idle (disconnected). Used on a first
+   *   visit, when nothing has been configured yet, so the app makes no network requests until asked.
+   */
+  async _setupTransport({ auto = true } = {}) {
     if (this._unbind) this._unbind();
     if (this.transport) await this.transport.disconnect().catch(() => {});
     this.stateManager.setState({
@@ -105,7 +110,8 @@ export class PrinterController extends Emitter {
       this.emit('state', this.getState());
       return;
     }
-    // Demo and HTTP need no gesture; USB/serial reconnect only to already-authorised devices.
+    if (!auto) return;
+    // HTTP needs no gesture; USB/serial reconnect only to already-authorised devices.
     await this.connect({ interactive: false, quiet: true });
   }
 
@@ -147,12 +153,13 @@ export class PrinterController extends Emitter {
   // -- settings --------------------------------------------------------------
   async updateSettings(patch) {
     const before = this.settings;
+    const firstSave = !this.storage.hasSavedSettings();
     this.settings = this.storage.saveSettings({ ...before, ...patch });
     this.poller.setInterval(this.settings.pollIntervalMs);
     this.storage.prune(this.settings.retentionDays);
     const transportChanged = TRANSPORT_KEYS.some((k) => before[k] !== this.settings[k]);
     this.emit('settings', this.getSettings());
-    if (transportChanged) {
+    if (transportChanged || firstSave) {
       this._track('conn', false);
       await this._setupTransport();
       this.poller.pollNow();
@@ -162,8 +169,16 @@ export class PrinterController extends Emitter {
 
   // -- polling ---------------------------------------------------------------
   async _pollOnce() {
-    if (!this.transport || !this.transport.isConnected) return null;
-    return normalizeStatus(await this.transport.getStatus());
+    const t = this.transport;
+    if (!t || !t.isConnected) return null;
+    try {
+      const raw = await t.getStatus();
+      return t === this.transport && t.isConnected ? normalizeStatus(raw) : null;
+    } catch (err) {
+      // A reply from a transport that has since been replaced or disconnected must not touch the state.
+      if (t !== this.transport || !t.isConnected) return null;
+      throw err;
+    }
   }
 
   _onStatus(status) {
