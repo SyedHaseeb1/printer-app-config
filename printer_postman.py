@@ -5,18 +5,30 @@ Printer Postman - a small local API tester for Sunmi network printers.
 Run:   python3 printer_postman.py [port]        (default 8765)
 Open:  http://127.0.0.1:8765
 
+Optional: let a hosted copy of the UI (docs/, e.g. on GitHub Pages) use this
+program as its bridge.  By default no other website may talk to it.  To allow one:
+
+    python3 printer_postman.py --allow-origin https://syedhaseeb1.github.io
+
+(repeatable, or set PRINTER_POSTMAN_ALLOW_ORIGINS=origin1,origin2).  Only an exact
+scheme://host[:port] match is accepted, never "*".  While the bridge runs, any page
+on a listed origin can send requests to printers on your LAN through it, so list
+only sites you trust.  See README.md.
+
 Why a local server and not just a web page?  Browsers refuse to set the Cookie
 header and cannot open raw TCP sockets, and this printer needs both (login
 cookie for its HTTP API, port 9100 for ESC/POS).  This script is the bridge.
 
 Safety:
   * listens on 127.0.0.1 only, checks Host/Origin headers
-  * only talks to private/LAN IP addresses
+  * only talks to private/LAN IP addresses (not loopback or link-local ones, unless
+    PRINTER_POSTMAN_ALLOW_LOOPBACK=1 is set, which exists for testing with local mocks)
   * read-only requests run directly; anything else (write opcodes, unknown
     ESC/POS bytes that could print, cut or open a drawer) is refused until the
     UI has asked you to confirm.
 Standard library only.
 """
+import argparse
 import base64
 import datetime
 import http.client
@@ -34,7 +46,10 @@ import threading
 import time
 from urllib.parse import urlparse, parse_qs
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+DEFAULT_PORT = 8765
+PORT = DEFAULT_PORT
+ALLOWED_ORIGINS = set()  # exact browser origins allowed to call the API (empty = same-origin only)
+ALLOW_LOOPBACK = os.environ.get("PRINTER_POSTMAN_ALLOW_LOOPBACK") == "1"  # test-only, off by default
 SESSIONS = {}  # host -> login token (memory only)
 LOCK = threading.Lock()
 
@@ -58,15 +73,22 @@ def check_target(host):
         raise ValueError("cannot resolve host: %r" % host)
     if not ip.is_private:
         raise ValueError("only private/LAN addresses are allowed (got %s)" % ip)
+    if (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+            or ip.is_reserved) and not ALLOW_LOOPBACK:
+        raise ValueError("loopback, link-local and other special addresses are not allowed (got %s)" % ip)
+    return str(ip)  # callers connect to this exact address, so a second DNS lookup cannot swap it
 
 
 def http_call(host, port, method, path, headers, body, timeout):
-    check_target(host)
-    conn = http.client.HTTPConnection(host, int(port), timeout=timeout)
+    ip = check_target(host)
+    headers = dict(headers or {})
+    if not any(k.lower() == "host" for k in headers):
+        headers["Host"] = host if int(port) == 80 else "%s:%d" % (host, int(port))
+    conn = http.client.HTTPConnection(ip, int(port), timeout=timeout)
     t0 = time.time()
     try:
         conn.request(method, path, body=body.encode() if body else None,
-                     headers=headers or {})
+                     headers=headers)
         r = conn.getresponse()
         raw = r.read(2_000_000)
         return {
@@ -145,8 +167,7 @@ def do_logout(d):
 
 
 def do_tcp(d):
-    host = d["host"]
-    check_target(host)
+    host = check_target(d["host"])
     h = norm_hex(d.get("hex"))
     if not h or len(h) % 2 or any(c not in "0123456789abcdef" for c in h):
         raise ValueError("hex must be an even number of hex digits")
@@ -214,8 +235,7 @@ def telnet_probe(host):
 
 
 def do_ports(d):
-    host = d["host"]
-    check_target(host)
+    host = check_target(d["host"])
     out = []
     for port, name in PORT_LIST:
         row = {"port": port, "name": name, "open": False, "note": ""}
@@ -253,10 +273,20 @@ def find_browser():
     return None
 
 
+# Every report the UI builds starts with this (a CSP meta tag that blocks scripts and
+# network access). Refusing anything else keeps /api/pdf from being used to run
+# arbitrary HTML in the local browser.
+REPORT_PREFIX = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+                 '<meta http-equiv="Content-Security-Policy" '
+                 'content="default-src \'none\'; style-src \'unsafe-inline\'">')
+
+
 def do_pdf(d):
     html = d.get("html", "")
     if not html or len(html) > 6_000_000:
         raise ValueError("report is empty or too large")
+    if not html.startswith(REPORT_PREFIX):
+        raise ValueError("not a Printer Postman report")
     browser = find_browser()
     if not browser:
         return {"error": "no_browser", "message": "No Chromium or Chrome was found on this computer to build the PDF."}
@@ -287,29 +317,92 @@ ROUTES = {"/api/http": do_http, "/api/login": do_login, "/api/logout": do_logout
           "/api/tcp": do_tcp, "/api/ports": do_ports, "/api/pdf": do_pdf}
 
 
+def normalize_origin(o):
+    """'https://Example.com/' -> 'https://example.com'. Rejects '*', 'null', paths, etc."""
+    raw = (o or "").strip()
+    if raw.endswith("/"):
+        raw = raw[:-1]
+    u = urlparse(raw)
+    try:
+        port = u.port
+    except ValueError:
+        port = None
+    if (u.scheme.lower() not in ("http", "https") or not u.hostname or u.path or u.params
+            or u.query or u.fragment or u.username is not None or u.password is not None
+            or ("%s://%s" % (u.scheme, u.netloc)).lower() != raw.lower()):
+        raise ValueError("not a plain origin like https://user.github.io (got %r)" % o)
+    scheme, host = u.scheme.lower(), u.hostname.lower()
+    if ":" in host:
+        host = "[%s]" % host
+    if port and not (port == (443 if scheme == "https" else 80)):
+        host += ":%d" % port
+    return "%s://%s" % (scheme, host)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "PrinterPostman"
 
     def log_message(self, *a):
         pass
 
+    def _host_ok(self):
+        # Blocks DNS-rebinding: only the loopback names on our own port are accepted.
+        return self.headers.get("Host", "") in ("127.0.0.1:%d" % PORT, "localhost:%d" % PORT)
+
+    def _cors_origin(self):
+        """The request's Origin if (and only if) it is on the allowlist, else None."""
+        o = self.headers.get("Origin")
+        return o if o and o in ALLOWED_ORIGINS and self._host_ok() else None
+
     def _origin_ok(self):
-        if self.headers.get("Host", "") not in ("127.0.0.1:%d" % PORT, "localhost:%d" % PORT):
+        if not self._host_ok():
             return False
         o = self.headers.get("Origin")
-        return not o or o in ("http://127.0.0.1:%d" % PORT, "http://localhost:%d" % PORT)
+        return (not o or o in ("http://127.0.0.1:%d" % PORT, "http://localhost:%d" % PORT)
+                or o in ALLOWED_ORIGINS)
+
+    def _cors_headers(self):
+        o = self._cors_origin()
+        if o:
+            self.send_header("Access-Control-Allow-Origin", o)  # the exact origin, never "*"
+        if ALLOWED_ORIGINS:
+            self.send_header("Vary", "Origin")
 
     def _send(self, code, ctype, data):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self._cors_headers()
         self.end_headers()
         self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        # CORS preflight. Answered only for allowlisted origins; everyone else gets a
+        # plain 403 with no CORS headers, so the browser refuses the real request.
+        o = self._cors_origin()
+        method = self.headers.get("Access-Control-Request-Method", "")
+        wanted = [h.strip().lower() for h in
+                  self.headers.get("Access-Control-Request-Headers", "").split(",") if h.strip()]
+        if not o or method not in ("GET", "POST") or any(h != "content-type" for h in wanted):
+            return self._send(403, "text/plain", b"forbidden")
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", o)
+        self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        if self.headers.get("Access-Control-Request-Private-Network", "").lower() == "true":
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
 
     def do_GET(self):
         if not self._origin_ok():
             return self._send(403, "text/plain", b"forbidden")
+        if self.path == "/api/ping":  # lets a hosted UI check that the bridge is running
+            return self._send(200, "application/json", b'{"app": "printer-postman", "bridge": 1}')
         if self.path in ("/", "/index.html"):
             return self._send(200, "text/html; charset=utf-8", PAGE.encode())
         m = re.match(r"^/reports/([A-Za-z0-9._-]+\.pdf)$", self.path)
@@ -840,9 +933,32 @@ render();
 </script></body></html>
 """
 
+def parse_args(argv):
+    ap = argparse.ArgumentParser(
+        prog="printer_postman.py",
+        description="Printer Postman: local bridge and UI for testing Sunmi network printers.")
+    ap.add_argument("port", nargs="?", type=int, default=DEFAULT_PORT,
+                    help="port to listen on, 127.0.0.1 only (default %d)" % DEFAULT_PORT)
+    ap.add_argument("--allow-origin", action="append", default=[], metavar="ORIGIN",
+                    help="let pages from this website origin (e.g. https://user.github.io) "
+                    "call the bridge. Repeatable. Also read from PRINTER_POSTMAN_ALLOW_ORIGINS "
+                    "(comma separated). Default: none.")
+    a = ap.parse_args(argv)
+    env = [x for x in os.environ.get("PRINTER_POSTMAN_ALLOW_ORIGINS", "").split(",") if x.strip()]
+    try:
+        origins = {normalize_origin(o) for o in env + a.allow_origin}
+    except ValueError as e:
+        ap.error(str(e))
+    return a.port, origins
+
+
 if __name__ == "__main__":
+    PORT, ALLOWED_ORIGINS = parse_args(sys.argv[1:])
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print("Printer Postman running at http://127.0.0.1:%d  (Ctrl+C to stop)" % PORT)
+    if ALLOWED_ORIGINS:
+        print("Websites allowed to use this bridge: " + ", ".join(sorted(ALLOWED_ORIGINS)))
+        print("While it runs, pages from those sites can send requests to printers on your LAN.")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
