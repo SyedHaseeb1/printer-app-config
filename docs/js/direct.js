@@ -51,15 +51,26 @@ export async function reach(host,port,ms=4000){
  const r=await run(printerUrl(host,port,'/'),{method:'GET',mode:'no-cors'},ms,false);
  return r.ok?{state:'answered',ms:r.ms}:{state:r.kind==='timeout'?'timeout':'failed',ms:r.ms}}
 
+/* Offline use: the page was opened straight from disk (offline/printer-postman.html), origin "null".
+   There is no mixed-content problem there; CORS is the only thing that can stop a call. */
+export const isFileOrigin=()=>location.protocol==='file:';
+export const LAUNCH_SCRIPT='offline/launch-browser.sh';
+const filePath=()=>{try{return decodeURIComponent(location.pathname)}catch(e){return location.pathname}};
+/* The exact commands for this very file (shown in messages, so the user can copy them). */
+export const launchCommands=()=>{const f=filePath();
+ return {script:'./'+LAUNCH_SCRIPT,
+  manual:'chromium --user-data-dir=/tmp/printer-postman-profile --disable-web-security --disable-site-isolation-trials "file://'+f+'"'}};
+export const OFFLINE_REMEDY='Open this page with the offline launcher instead (a separate, throwaway browser profile with web security off, used only for this tool): '+'./'+LAUNCH_SCRIPT+'  -  or by hand: chromium --user-data-dir=/tmp/printer-postman-profile --disable-web-security --disable-site-isolation-trials <this file>. Never browse other websites in that window.';
 const mixedLikely=host=>location.protocol==='https:'&&!isLoopbackHost(host);
 const diagCache=new Map();
 /* Turn "TypeError: Failed to fetch" into something a person can act on. */
 export async function explainFailure(host,port){
  const k=host+':'+port,c=diagCache.get(k);if(c&&Date.now()-c.t<5000)return c.msg;
  const r=await reach(host,port,4000);let msg;
- if(r.state==='answered')msg='The printer answered, but the browser would not let this page send the request or read the reply. Most likely the printer sends no CORS headers (Access-Control-Allow-Origin, and for JSON or XSRF-TOKEN requests the preflight answer). A web page cannot fix that. Run "Test printer" on the Connection page for details, or switch to bridge mode.';
+ if(r.state==='answered'&&isFileOrigin())msg='The printer answered, but the browser would not let this local page (origin "null") send the request or read the reply. For a file opened from disk there is no mixed-content problem; the only blocker is CORS: the printer sends no Access-Control-Allow-Origin header (or does not answer the OPTIONS preflight). '+OFFLINE_REMEDY;
+ else if(r.state==='answered')msg='The printer answered, but the browser would not let this page send the request or read the reply. Most likely the printer sends no CORS headers (Access-Control-Allow-Origin, and for JSON or XSRF-TOKEN requests the preflight answer). A web page cannot fix that. Run "Test printer" on the Connection page for details, or switch to bridge mode.';
  else if(r.state==='timeout')msg='Nothing answered within 4 seconds. Check the IP address, that the printer is on, and that this computer is on the same network.';
- else msg='The connection failed immediately. Either nothing is listening at '+host+':'+port+' (wrong address or port), or the browser blocked the call.'+(mixedLikely(host)?' This page is https and the printer is plain http, so the browser most likely blocked it as mixed content: allow "Insecure content" for this site (padlock icon, Site settings), or open the page from http://localhost, or use bridge mode.':' Chrome may also have blocked it because the "local network" permission was denied for this site.');
+ else msg='The connection failed immediately. Either nothing is listening at '+host+':'+port+' (wrong address or port), or the browser blocked the call.'+(isFileOrigin()?' This page is a local file, so mixed content is not the cause. Chrome may have blocked it because the "local network" permission was denied for this page.':mixedLikely(host)?' This page is https and the printer is plain http, so the browser most likely blocked it as mixed content: allow "Insecure content" for this site (padlock icon, Site settings), or open the page from http://localhost, or use bridge mode.':' Chrome may also have blocked it because the "local network" permission was denied for this site.');
  diagCache.set(k,{t:Date.now(),msg});return msg}
 
 /* Request objects are the ones the views already build for the bridge. Result has the bridge's shape. */
