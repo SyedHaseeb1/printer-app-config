@@ -1,24 +1,45 @@
 # Printer Postman
 
-## Run offline (no server, no Python, no GitHub Pages)
+A small tester for Sunmi network printers. It reads a printer's settings and status, explains them in plain English, builds a report, sends custom requests, and (in bridge mode) can print a dummy ticket. Everything that could change or print anything asks you to confirm first.
 
-Open **`offline/printer-postman.html`** in your browser (double-click it, or `chromium offline/printer-postman.html`). It is one self-contained file: the page calls the printer's IP address directly with `fetch()`. Nothing is served, nothing goes through the internet, and it starts in Direct mode. Type the printer's IP at the top and press **Test printer** on the Connection page.
+## Run offline (no server, no Python, no internet)
 
-A page opened from disk has the origin `null`. There is no mixed-content problem (the https/Pages advice does not apply), and **CORS is the only thing that can block it**. If your printer sends no CORS headers, the request still reaches the printer, but the browser refuses to show the reply to the page. Browsers do not let a page lift that rule, so there is an **optional** launcher:
+The entry point is the **root `index.html`**. It is one self-contained file (inline CSS, one classic script, no external resources), so it works double-clicked from disk and on GitHub Pages. `offline/printer-postman.html` is the identical file at its old path. Open it in your browser, type the printer's IP at the top, and press **Test printer** on the Connection page. The page calls `http://PRINTER_IP/...` straight from your browser with `fetch()`; GitHub (if you use it) only delivers the page. It starts in Direct mode.
+
+### What works with this class of printer
+
+Measured on the real printer's replies (a read-only probe): `GET` replies carry `Access-Control-Allow-Origin: *`; any `OPTIONS` preflight is answered `501 Not Implemented` with no CORS headers; a `POST` with `Content-Type: text/plain` and the JSON text as body is accepted and its reply is readable; without login only opcodes `0x100b` (model, serial) and `0x100c` (paper width) return data, everything else answers `{"data":[],"errcode":-1003}` (not authenticated). So Direct mode sends **only CORS simple requests**: GET/POST, no custom headers, `Content-Type: text/plain`, no credentials. JSON content types and any custom header (`XSRF-TOKEN`) force a preflight and are blocked by the browser.
+
+| What | Direct mode (any normal browser) | Launcher profile (web security off) |
+| --- | --- | --- |
+| Model and device type (0x100b, 0x100c), no login | **Works** | Works |
+| Login (0x2000) as text/plain, token read from the reply | **Works** | Works |
+| Reads that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, scanner, print log) | **Not known to work.** After login the page tries the token in the URL, in the JSON body and as an `XSRF-TOKEN` header, read-only, and reports which one the printer answered without `-1003`. These are unverified guesses. The printer's own web UI sends `Cookie: TOKEN=...` plus `XSRF-TOKEN`; a page cannot set `Cookie` | The header guess can be sent (no preflight), `Cookie` still cannot, so a printer that needs it still answers `-1003` |
+| Overview / printable report | Model and device type; sections that need login say why they are empty. The serial number is not shown or written to the report | Same |
+| Raw port 9100 (live status, ESC/POS, ticket print, port check) | Impossible in a browser | Impossible |
+| Bridge mode (`printer_postman.py`) | Everything, including the Cookie | |
+
+Measured for the launcher profile: a cookie set by a cross-origin reply (`Set-Cookie: TOKEN=...`, plain, so SameSite=Lax) is **not** sent back by a later `fetch` (even with `credentials: include`, which web security off allows against `Access-Control-Allow-Origin: *`; a normal browser refuses that combination outright). So the launcher does not give you the Cookie.
+
+### Publish on GitHub Pages
+
+Settings, Pages, "Deploy from a branch", branch `master.js`, folder **`/ (root)`**. The root has `.nojekyll`. `docs/` is only the **editable source** (ES modules; GitHub Pages allows only root or `/docs`, which is why the site used to live there). `docs/index.html` still works over http (`python3 -m http.server 8000 --directory docs`), but it is not the entry point.
+
+**After editing anything in `docs/`, rebuild** (Node 18+, no packages): `node tools/build-offline.mjs`. It writes `index.html` and `offline/printer-postman.html` (same bytes). `node tools/build-offline.mjs --check` fails if either is stale. The build inlines `docs/css`, bundles `docs/js` into one classic script, and sets the Content-Security-Policy (the script allowed by its hash; nothing external). Same input, same output.
+
+### Offline launcher (optional)
+
+A page opened from disk has the origin `null`: no mixed-content problem, and **CORS is the only thing that can block it**. If your printer sends no `Access-Control-Allow-Origin` at all, the request reaches the printer but the browser hides the reply. A page cannot lift that rule, so there is an optional launcher:
 
 ```sh
 offline/launch-browser.sh        # honours BROWSER=chromium; also finds google-chrome, brave, edge
 # by hand:
-chromium --user-data-dir=/tmp/printer-postman-profile --disable-web-security --disable-site-isolation-trials "file://$PWD/offline/printer-postman.html"
+chromium --user-data-dir=/tmp/printer-postman-profile --disable-web-security --disable-site-isolation-trials "file://$PWD/index.html"
 ```
 
-> **Warning.** The launcher starts the browser with web security **off**, in a throwaway profile (`/tmp/printer-postman-profile`), and opens only the local file. In that window any page can read other sites' data. Use it **only for this tool**: no other websites, no sign-ins, no extensions. Close it when done. Chrome needs the separate `--user-data-dir` for the flag to take effect. Firefox and Safari have no equivalent. Check first whether you need it (below).
+> **Warning.** The launcher starts the browser with web security **off**, in a throwaway profile (`/tmp/printer-postman-profile`), and opens only the local file. In that window any page can read other sites' data. Use it **only for this tool**: no other websites, no sign-ins, no extensions. Close it when done. Chrome needs the separate `--user-data-dir` for the flag to take effect. Firefox and Safari have no equivalent. You probably do not need it: this printer already sends `Access-Control-Allow-Origin: *`.
 
-What the flag changes, measured against a local mock (see "What was and was not tested"): replies from a printer without CORS headers become readable, and the OPTIONS preflight for JSON POSTs and the `XSRF-TOKEN` header is skipped. What it does **not** change: the browser still refuses to send a `Cookie` header, so a printer that wants `Cookie: TOKEN=...` as well as the token header still cannot be used for calls that need login.
-
-**Still impossible in any browser, offline or not:** raw TCP on port 9100 (live status, ESC/POS bytes, ticket printing, port check), the `Cookie` request header, and PDF files saved to disk (use Print, Save as PDF). Those need `printer_postman.py` (bridge mode).
-
-**Rebuild the file** after changing anything in `docs/` (Node 18+, no packages): `node tools/build-offline.mjs`. `node tools/build-offline.mjs --check` tells you whether the committed file is current. The build inlines `docs/css`, bundles `docs/js` (the ES modules) into one classic script, and tightens the Content-Security-Policy (the script is allowed by hash; no external resources). Same input gives the same output.
+**Still impossible in any browser, offline or not:** raw TCP on port 9100, the `Cookie` request header, and PDF files saved to disk (use Print, Save as PDF). Those need `printer_postman.py` (bridge mode).
 
 **Does my printer send CORS headers?** Two read-only commands you can run yourself (replace `PRINTER_IP`; they change and print nothing):
 
@@ -34,18 +55,14 @@ curl -i 'http://PRINTER_IP/cgi-bin/api.cgi?opcode=0x100b' -H 'Origin: null'
 
 How to read the output:
 
-- **No `Access-Control-` lines at all** in either answer: the printer sends no CORS headers. The offline page can send requests but cannot read replies, so use `offline/launch-browser.sh`.
-- Command 2 shows `Access-Control-Allow-Origin: *` (or `null`): replies are readable by a file page.
-- Command 1 answers `200` or `204` and lists `Access-Control-Allow-Origin` (`*` or `null`), `Access-Control-Allow-Methods` containing `POST`, and `Access-Control-Allow-Headers` containing `content-type` and `xsrf-token` (or `*`): login and token calls pass the preflight. A `404`/`405`, or missing `Allow-Headers`, means the browser blocks JSON POSTs and the token header even if command 2 is readable.
-- Both fully allowed: you do not need the launcher; plain `offline/printer-postman.html` is enough (Chrome may ask once to allow "local network" access: choose Allow).
-
-A small tester for Sunmi network printers. It reads a printer's settings and status, explains them in plain English, builds a report, sends custom requests, and (in bridge mode) can print a dummy ticket. Everything that could change or print anything asks you to confirm first.
+- Command 2 shows `Access-Control-Allow-Origin: *` (or `null`): a page can read plain replies. No `Access-Control-` line: the page can send but not read; use the launcher.
+- Command 1 answering `501 Not Implemented` (or `404`/`405`) without `Access-Control-Allow-*` lines: the browser blocks JSON and custom-header requests. Direct mode works anyway because it sends `Content-Type: text/plain`. If it answers `200`/`204` with `Allow-Headers` listing `content-type` and `xsrf-token`, even those would pass.
 
 ## Two ways to run it
 
 | Mode | What talks to the printer | Needs Python? | Best for |
 | --- | --- | --- | --- |
-| **Direct** (default) | Your browser, with `fetch()`, from the static site in `docs/` | No | Reading the printer's web API, if the printer allows it |
+| **Direct** (default) | Your browser, with `fetch()`, from the root `index.html` (source in `docs/`) | No | Reading the printer's web API, if the printer allows it |
 | **Bridge** (optional) | `printer_postman.py` on your computer; the page only talks to it | Yes (Python 3, standard library only) | Everything, including raw port 9100 and cookie login |
 
 Switch on the **Connection** page (sidebar). The choice is remembered in your browser. A fresh install starts in Direct mode and never contacts the bridge address in that mode.
@@ -56,8 +73,8 @@ Direct mode is best effort. A web page has hard limits, and whether your printer
 
 | Feature | Direct mode | Why |
 | --- | --- | --- |
-| Model, serial, paper width (no login) | Works if the printer sends CORS headers | The browser hides replies from servers that do not allow the page |
-| Versions, network, print settings, cutter, print log (need login) | Works only if the printer accepts the token **without** the Cookie header | A browser cannot set `Cookie`; the bridge sends `Cookie: TOKEN=...` and `XSRF-TOKEN` |
+| Model, paper width (no login) | Works if the printer sends `Access-Control-Allow-Origin` on GET and POST replies | Sent as a simple request (text/plain, no custom header), so no preflight is needed |
+| Versions, network, print settings, cutter, print log (need login) | Only if the printer accepts the token in a way a page can send it (URL or body; unverified guesses the app tries and reports) | A browser cannot set `Cookie`; the bridge sends `Cookie: TOKEN=...` and `XSRF-TOKEN` |
 | Custom request, with confirm before writes | Works under the same conditions; the same read-only opcode list as the Python app decides what needs confirmation | |
 | Overview and report | Reads only; opens as a printable page (Print, Save as PDF) | No PDF file can be written by a page |
 | Live status, custom ESC/POS bytes, dummy ticket printing, port check | **Not possible** (shown as disabled, with the reason and a "Use bridge mode" button) | Needs raw TCP on port 9100; a page cannot open sockets |
@@ -66,9 +83,9 @@ Direct mode is best effort. A web page has hard limits, and whether your printer
 
 Three things decide whether Direct mode works with your printer, and none of them can be fixed from the page:
 
-1. **CORS.** The printer must answer with `Access-Control-Allow-Origin`, and, because the API uses JSON and an `XSRF-TOKEN` header, also answer the `OPTIONS` preflight allowing `Content-Type` and `XSRF-TOKEN`. If it does not, the printer answers but the browser refuses to show the reply to the page ("answered but unreadable").
+1. **CORS.** The printer must answer with `Access-Control-Allow-Origin`. Direct mode sends only simple requests (GET/POST, `Content-Type: text/plain`, no custom headers), so no preflight is needed; this matters because this printer answers `OPTIONS` with `501`. If the header is missing, the printer answers but the browser refuses to show the reply to the page ("answered but unreadable").
 2. **Mixed content.** A page on `https` (GitHub Pages) calling a plain `http` printer is blocked by default. Fixes: in Chrome or Edge click the padlock or tune icon beside the address, Site settings, set **Insecure content** to **Allow**, reload; or open the page from `http://localhost` (see below). Firefox and Safari offer no equivalent per-site switch.
-3. **Cookie login.** If the printer insists on `Cookie: TOKEN=...` in addition to the token header, calls that need login fail with "not logged in" even after a successful login. The app then says so. Use bridge mode for those.
+3. **Cookie login.** If the printer insists on `Cookie: TOKEN=...` (it does, as far as known), calls that need login fail with "not authenticated" (`-1003`) even after a successful login. The app then says so plainly. Use bridge mode for those.
 
 Chrome and Edge may also ask whether the site may look for and connect to devices on your local network. Choose Allow. If you chose Block earlier: padlock or tune icon, Site settings, **Local network access**, Allow.
 
@@ -77,9 +94,10 @@ Chrome and Edge may also ask whether the site may look for and connect to device
 1. **Page origin and protocol:** https or http, and whether mixed content is likely.
 2. **Reachability:** a `no-cors` request tells whether anything answers; it separates "no answer in 5 s" from "failed at once" (refused, or blocked by the browser; the browser does not say which).
 3. **Readable reply:** a normal GET of opcode `0x100b`; if step 2 answered but this fails, the printer sends no usable CORS headers.
-4. **Preflight:** a JSON POST (login style), then the same with the `XSRF-TOKEN` header.
-5. **Optional login test:** with your user and password (used once, never stored), then a read that carries only the token header, to see whether the Cookie is needed.
-6. **Verdict:** a feature table (works, partly, not known, not possible) and the exact remedies for what failed.
+4. **Works right now:** a `POST` with `Content-Type: text/plain` of opcode `0x100b`, the request style direct mode uses.
+5. **Preflight (informational):** a JSON POST, then one with the `XSRF-TOKEN` header. Refused (a printer answering `OPTIONS` with 501 does this): JSON and custom headers are blocked, text/plain works.
+6. **Optional login test:** with your user and password (used once, never stored): login as text/plain, then a read-only `0x1006` with the token in the URL, in the JSON body and as the `XSRF-TOKEN` header. It reports which one the printer answered without `-1003`, labelled as an unverified guess.
+7. **Verdict:** a feature table (works, partly, not known, not possible) and the exact remedies for what failed.
 
 The test only sends read-only requests: model name (`0x100b`) and, with a login test, login (`0x2000`) and versions (`0x1006`).
 
@@ -88,19 +106,14 @@ The test only sends read-only requests: model name (`0x100b`) and, with a login 
 Any static file server works, for example (run from the project folder):
 
 ```
-python3 -m http.server 8000 --directory docs
+python3 -m http.server 8000
 ```
 
-or `npx serve docs`, or an editor's "live server". Then open `http://localhost:8000`. An `http` page can call an `http` printer without the mixed-content block. (You cannot open `docs/index.html` from a `file://` path: browsers refuse ES modules there.)
+or `npx serve`, or an editor's "live server". Then open `http://localhost:8000`. An `http` page can call an `http` printer without the mixed-content block. (The root `index.html` also opens straight from disk; only `docs/index.html`, which uses ES modules, cannot.)
 
 ## GitHub Pages
 
-Settings, Pages, "Deploy from a branch", branch `master.js` (or whichever branch holds this code), folder:
-
-- `/docs`: serves the UI directly, or
-- `/ (root)`: the root `index.html` redirects to `docs/`.
-
-`docs/.nojekyll` is included. The site is static: no build step, no external resources. The page is on `https`, so read the mixed-content note above before blaming the app.
+See "Publish on GitHub Pages" above: branch `master.js`, folder `/ (root)`. The site is static: no build step on GitHub, no external resources. Pages is `https` and the printer is plain `http`, so read the mixed-content note above before blaming the app.
 
 ## Bridge mode (optional)
 
@@ -195,15 +208,17 @@ Tested against local mock servers on `127.0.0.1` only (a mock Sunmi HTTP API wit
 - Bridge mode smoke test against the existing bridge and mock: mode switch, connect check, reads, login with Cookie and token header, live status over TCP, ticket print enabled, PDF path, and the setup help when the bridge is down.
 - No console errors other than the browser's own CORS and network lines.
 
-**Offline build (`offline/printer-postman.html`), measured with headless Chromium 153 on Linux against local mock servers on 127.0.0.1 only:**
+**Single-file build (root `index.html`), measured with headless Chromium 153 on Linux against local mock servers on 127.0.0.1 only (a mock that copies the real printer's measured behaviour: `OPTIONS` 501, `ACAO: *` on GET/POST, `Set-Cookie` on POST replies, `-1003` without Cookie plus XSRF-TOKEN, open 0x100b/0x100c):**
 
-| Case (page opened as `file://`, origin `null`) | Result |
+| Case (page opened as `file://`, origin `null`, and again over http) | Result |
 | --- | --- |
-| `docs/index.html` opened from disk | Fails: `Access to script at 'file:///.../js/app.js' from origin 'null' has been blocked by CORS policy` (ES modules are not loaded from `file://`). This is why the single-file build exists. |
-| Printer sends no CORS headers, normal browser | The request reaches the printer (`Origin: null`), the reply is hidden. JSON POSTs and the `XSRF-TOKEN` header are blocked at the preflight (the printer never sees the POST). The page reports "answered but unreadable" and shows the launcher. |
-| Printer sends `Access-Control-Allow-Origin: *`, or `null`, and allows `Content-Type, XSRF-TOKEN` | Everything works: probe, login, token calls, read opcodes, confirm-before-write. |
-| Printer sends no CORS headers, browser from `launch-browser.sh` | Replies readable; no preflight is sent at all; no `Origin` header is sent. |
-| Forbidden `Cookie` header, with or without the flag | Never sent. A cookie-only printer still fails for calls that need login. |
-| `docs/` served over http, and bridge mode | Re-run: direct-mode suite and bridge smoke test pass. |
+| `docs/index.html` opened from disk | Fails: `Access to script at 'file:///.../js/app.js' from origin 'null' has been blocked by CORS policy` (ES modules do not load from `file://`). This is why the single-file build exists. |
+| Real-printer-like mock, normal browser | `GET`/`POST text/plain` readable; JSON and `XSRF-TOKEN` requests die at the refused preflight (the POST never arrives); login works; every token guess is refused, so the verdict is "works without login; reads that need login are refused" and the Overview shows model and device type plus a "Needs login" card. No request that is not a simple request is ever sent. |
+| Mock that accepts the token in the URL, or in the JSON body | The probe finds it, labels it an unverified guess, and the login-needed pages then read fully. |
+| Same real-like mock, browser from `launch-browser.sh` | No preflight is sent, so the `XSRF-TOKEN` header reaches the mock, but no `Cookie` ever does: still refused. A mock that accepts only the header is read fully there. |
+| Cookie set by a cross-origin reply, `credentials: include` | Normal browser: the fetch is refused (wildcard `ACAO` with credentials). Web security off: allowed, but the cookie is not sent back on the next request. |
+| ACAO `*` / `null` / none, text/plain POST, no preflight | Readable with `*` and `null`; with none, unreadable in a normal browser and readable under the launcher flags. |
+| Write opcode, confirm dialog | Cancel sends nothing; OK sends exactly once, as text/plain with no custom header. |
+| Root `index.html` and `docs/index.html` over http, bridge mode | Same suite passes; the bridge smoke test passes against both. |
 
 **Not tested:** the launcher with a visible (non-headless) window, a real printer (whether it sends CORS headers, accepts the token without the Cookie, or answers `OPTIONS` is unknown), a real GitHub Pages deployment, Chrome's local network permission prompt and the "Insecure content" setting itself (the flag-based equivalent was used), Firefox and Safari, and Windows or macOS. The mock replies come from this project's own notes on the printer's API, so a real device may differ.
