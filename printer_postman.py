@@ -323,10 +323,10 @@ def normalize_origin(o):
     if raw.endswith("/"):
         raw = raw[:-1]
     u = urlparse(raw)
-    try:
-        port = u.port
-    except ValueError:
-        port = None
+    m = re.match(r"^(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::(\d{1,5}))?$", u.netloc, re.I)
+    port = int(m.group(2)) if m and m.group(2) else None
+    if not m or (port is not None and not 0 < port < 65536):
+        raise ValueError("not a plain origin like https://user.github.io (got %r)" % o)
     if (u.scheme.lower() not in ("http", "https") or not u.hostname or u.path or u.params
             or u.query or u.fragment or u.username is not None or u.password is not None
             or ("%s://%s" % (u.scheme, u.netloc)).lower() != raw.lower()):
