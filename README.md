@@ -76,10 +76,12 @@ Each command is validated, queued and sent one at a time through the active tran
 
 1. Push the repository to GitHub.
 2. Go to **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**, select branch **main** and folder **/docs**, then save.
-4. Open `https://<user>.github.io/<repo>/`.
+3. Under **Build and deployment**, choose **Deploy from a branch**, select your branch, and pick **either** folder:
+   - **`/ (root)`**: the root `index.html` redirects to `docs/`, so the app opens at `https://<user>.github.io/<repo>/docs/`.
+   - **`/docs`**: the app opens directly at `https://<user>.github.io/<repo>/`.
+4. Save, wait about a minute, then open the URL.
 
-`docs/.nojekyll` turns off Jekyll processing. There is nothing to build.
+`.nojekyll` (in the root and in `docs/`) turns off Jekyll processing, so the site is served exactly as written. There is nothing to build.
 
 ### Limitations on the hosted page
 
