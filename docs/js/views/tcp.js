@@ -25,4 +25,3 @@ export function vTcp(V){const f=S.fill&&S.fill.kind==='tcp'?S.fill.req:null;S.fi
   hist.push({kind:'tcp',label:'bytes '+hex,req:{hex}});navHtml();
   if(r.error){$('#tout').innerHTML=`<div class="callout bad"><b>No usable reply.</b><br>${esc(r.error)}</div>`;return}
   $('#tout').innerHTML=`<div class="card"><p class="big">${esc(decodeTcp(r.sent,r.bytes,r.ascii))}</p><span class="sub">${r.ms} ms</span></div><details class="more" open><summary>Raw bytes</summary><div class="in"><pre>sent:   ${esc(r.sent.replace(/(..)/g,'$1 ').trim())}\nreply:  ${esc(r.hex||'(none)')}\ntext:   ${esc(r.ascii||'')}</pre></div></details>`}}
-render();
