@@ -1,0 +1,9 @@
+/* Additions for the hosted copy: bridge status, setup card, copyable commands. */
+a.pill{cursor:pointer;color:inherit}
+a.pill:hover{filter:brightness(.96)}
+.cmd{display:flex;gap:10px;align-items:flex-start;margin:6px 0 12px}
+.cmd pre{flex:1;min-width:0}
+code{background:var(--code);padding:1px 5px;border-radius:5px;font:12.5px ui-monospace,Menlo,Consolas,monospace}
+details.more ul{margin:0;padding-left:20px}
+details.more li{margin:6px 0}
+@media(max-width:700px){header{flex-wrap:wrap;height:auto;padding:8px 12px}}

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Printer Postman</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src http: https:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/bridge.css">
+</head><body>
+<header>
+ <span class="brand">Printer Postman</span>
+ <label class="ip">Printer <input id="host" value="" placeholder="e.g. 192.168.1.50" spellcheck="false" aria-label="Printer IP address"></label>
+ <span id="pill" class="pill">Not connected</span>
+ <a id="bridgePill" class="pill wait" href="#bridge" title="Connection to the Python bridge on this computer">Bridge: checking...</a>
+ <span class="sp"></span>
+ <details class="conn"><summary>Connection settings</summary>
+  <div class="connbox">
+   <div class="two"><label>Web port<input id="hport" value="80"></label><label>Raw print port<input id="tport" value="9100"></label></div>
+   <div class="two"><label>Web user<input id="user" value="admin"></label><label>Web password<input id="pass" type="password" placeholder="(empty)"></label></div>
+   <div class="acts"><button class="btn primary" id="login">Test login</button><button class="btn" id="logout">Forget session</button></div>
+   <small style="color:var(--mut)">You do not need to log in by hand: the app logs in when a page needs it.</small>
+  </div></details>
+</header>
+<div class="app">
+ <nav id="nav"></nav>
+ <div id="view"><div class="wrap"><div class="card muted">Checking the bridge...</div></div></div>
+</div>
+<noscript><p style="padding:20px">This page needs JavaScript.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body></html>
