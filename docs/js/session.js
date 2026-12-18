@@ -12,7 +12,8 @@
 // owns the window and answers fetch requests over postMessage. Everything here is measured on mocks; see the README.
 
 export const SESSION={state:'off',origin:'',msg:'Not started.'};
-const subs=[];export const onSession=f=>subs.push(f);
+const subs=[];
+export const onSession=f=>subs.push(f);
 const emit=()=>subs.forEach(f=>{try{f(SESSION)}catch(e){}});
 const set=(state,msg)=>{SESSION.state=state;SESSION.msg=msg||'';emit()};
 

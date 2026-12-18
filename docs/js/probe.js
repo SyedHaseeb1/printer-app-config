@@ -1,6 +1,7 @@
 // "Test printer": a step-by-step capability check for direct mode. It only ever sends
 // read-only requests (the model-name opcode 0x100b and, if asked, login plus read-only opcode 0x1006).
 // The password is used for the login test only and is never stored.
+import {SESSION,sessionReady} from './session.js';
 import {run,reach,printerUrl,badTarget,isLoopbackHost,loginRequest,authProbe,isFileOrigin,OFFLINE_REMEDY} from './direct.js';
 
 const API='/cgi-bin/api.cgi?opcode=';
@@ -16,7 +17,7 @@ export async function runProbe(o,on){
  /* (a) page origin and protocol */
  const https=location.protocol==='https:',loop=isLoopbackHost(host);
  R.mixed=https&&!loop;
- const o2=location.protocol==='file:'?'a local file':location.origin;
+ const o2=(location.protocol==='file:'||location.protocol==='data:')?'a local file':location.origin;
  R.file=isFileOrigin();
  if(R.file)add('a','info','This page is a local file (offline mode)','Origin: null (the browser\'s name for a page opened from disk). There is no mixed-content problem: a file page may call a plain http printer. The only thing that can stop a call is CORS, which the next steps measure. (Chrome may still ask once for permission to reach devices on your local network.)');
  else if(R.mixed)add('a','warn','This page is https, the printer is plain http','Page: '+o2+'. The printer at http://'+host+':'+port+' is not https, so the browser treats the call as mixed content and normally blocks it. Fixes are listed at the end. The next steps will show whether it is blocked in your browser.');
@@ -56,22 +57,26 @@ export async function runProbe(o,on){
    R.login='ok';add('e','ok','Login worked (sent as text/plain, reply read)','The printer returned a token in '+l.ms+' ms.');
    const a=await authProbe(host,port,l.token);R.auth=a.state;R.authStrategy=a.strategy;R.attempts=a.attempts;
    const lines=a.attempts.map(x=>x.label+': '+x.text).join('. ');
-   if(a.state==='ok')add('e2','ok','Authenticated read: the printer answered one way (UNVERIFIED guess)','Read-only opcode 0x1006 was tried with each way a page can present the token. Accepted: '+(a.attempts.find(x=>x.state==='accepted')||{}).label+'. Nothing documents this; it only means this printer answered without "not authenticated". Tried: '+lines+'.')
+   if(a.state==='ok'&&a.strategy==='session')add('e2','ok','Authenticated read worked through the session window (measured)','Read-only opcode 0x1006 was sent from inside the session window, which is at the printer\'s own address, with the login cookie and the XSRF-TOKEN header, the way the printer\'s own web page does it. The printer answered without "not authenticated". Pages that need login can be read.')
+   else if(a.state==='ok')add('e2','ok','Authenticated read: the printer answered one way (UNVERIFIED guess)','Read-only opcode 0x1006 was tried with each way a page can present the token. Accepted: '+(a.attempts.find(x=>x.state==='accepted')||{}).label+'. Nothing documents this; it only means this printer answered without "not authenticated". Tried: '+lines+'.')
    else add('e2','warn','Authenticated read: every guess was refused (UNVERIFIED guesses)','Read-only opcode 0x1006 was sent after login with the token in the URL, in the JSON body, and as an XSRF-TOKEN header. The printer answered "not authenticated" or the browser blocked it. Result: '+lines+'. The printer\'s own page uses the Cookie header, which a page cannot set.')
   }}
+ R.session=SESSION.state;
+ add('g',SESSION.state==='ready'?'ok':'info','Session window (launcher browser only)',SESSION.state==='ready'?'Open at '+SESSION.origin+'. Login and reads that need login are sent from inside it.':SESSION.state==='off'?'Not started. In the launcher browser it starts by itself; elsewhere use "Show session bar" on this page.':SESSION.msg);
  return {steps,verdict:verdictOf(R)}}
 
 /* (f) what the results mean */
 export function verdictOf(R){
  const F=[];const f=(name,state,why)=>F.push({name,state,why});
  let level,title,summary;
- const AUTHMSG='Pages that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, print log) are refused: the printer wants the Cookie header, which a page cannot set. Bridge mode can read them.';
+ const AUTHMSG='Pages that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, print log) are refused: the printer wants the Cookie header, which a page cannot set. Start the browser with offline/launch-browser.sh and open the session window, or use bridge mode.';
  if(R.reach!=='answered'){level='bad';title='This page cannot reach the printer';summary='Nothing could be tested beyond reachability.'}
  else if(!R.read&&!R.simple){level='bad';title='The printer answers, but this page may not read its replies';summary=R.file?'This local page reached the printer, but the printer sends no CORS header that allows origin "null", so the browser hides every reply. That is the only blocker. Open the page with the offline launcher (see What to try) and test again.':'The printer sends no usable CORS headers, so nothing the page requests can be read. Direct mode cannot work with this printer.'}
  else if(!R.simple){level='bad';title='Replies to GET can be read, but POST requests are blocked';summary='The API needs POST. Direct mode sends it as text/plain, and the browser or printer still refused it.'}
  else if(R.login==='error'){level='warn';title='Works without login; the login request failed';summary='Model and device type can be read. The login request could not be sent or its reply could not be read (see step e).'}
  else if(R.login==='rejected'){level='warn';title='Works without login; the printer refused the login';summary='The printer answered the login and returned no token. Check the user and password.'}
  else if(R.auth==='none'){level='warn';title='Works without login; reads that need login are refused';summary=AUTHMSG}
+ else if(R.auth==='ok'&&R.authStrategy==='session'){level='ok';title='Direct mode works, including reads that need login (through the session window)';summary='Login and an authenticated read were sent from inside a window at the printer address, with the login cookie and the XSRF-TOKEN header, like the printer\'s own web page.'}
  else if(R.auth==='ok'){level='ok';title='Direct mode works, including reads that need login (unverified guess)';summary='Login and an authenticated read worked from this page, by presenting the token in a way that is a guess. Check that the values look right.'}
  else{level='ok';title='Direct mode works for reads that need no login';summary='Model and device type work. Run the test again with "Include a login test" to find out whether the printer accepts a token from a page.'}
  const readOK=R.reach==='answered'&&!!R.simple;
@@ -96,7 +101,7 @@ export function verdictOf(R){
   rem.push('Only if you control the printer firmware or a proxy in front of it: it must send Access-Control-Allow-Origin on GET and POST replies.');
  }
  if(R.mixed&&R.reach==='answered')rem.push('This page is https. If anything above failed, try: padlock or tune icon, Site settings, "Insecure content", Allow. Or open the same files from http://localhost (any static file server).');
- if(R.auth==='none')rem.push('To read pages that need login: use bridge mode (Python, sends the Cookie). The offline launcher profile skips the preflight, so the XSRF-TOKEN header can be sent, but it still cannot set Cookie, and a cookie set by the printer\'s reply is not sent back from a page (measured), so it does not help with a printer that needs the Cookie.');
+ if(R.auth==='none')rem.push('To read pages that need login without Python: start the browser with offline/launch-browser.sh (the app then opens as a data: page, the only kind of local page Chrome lets reach into another window), click "Open session window" in the bar at the bottom left, then run this test again with a login. The window sits at the printer address, so the login cookie and the XSRF-TOKEN header are sent like the printer\'s own web page does. Otherwise use bridge mode (Python). Measured: without that window, even the launcher profile cannot send the Cookie.');
  if(R.login==='error')rem.push('The login request itself failed (step e). Fix reachability first; this is not a wrong password.');
  rem.push(R.file?'Anything that needs raw TCP (live status, ESC/POS, ticket printing, port check) cannot work in a browser at all, offline or not. Only the Python bridge can do it.':'Anything that needs raw TCP (live status, ESC/POS, ticket printing, port check) works only in bridge mode.');
  return {level,title,summary,features:F,remedies:rem}}

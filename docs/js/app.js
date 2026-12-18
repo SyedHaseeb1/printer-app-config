@@ -3,7 +3,8 @@ import {$,S,hist} from './state.js';
 import {post,cfg,pill,doLogin} from './api.js';
 import {B,onBridge,checkBridge} from './bridge.js';
 import {getMode,setMode,isDirect} from './mode.js';
-import {forgetTokens} from './direct.js';
+import {forgetTokens,isFileOrigin} from './direct.js';
+import {mountSession,setSessionTarget} from './session.js';
 import {navHtml} from './ui.js';
 import {vConnection,vFirstRun} from './views/bridge.js';
 import {vOverview} from './views/overview.js';
@@ -18,6 +19,12 @@ import {vOp} from './views/op.js';
 const SAVED=['host','hport','tport','user'];
 try{for(const id of SAVED){const v=localStorage.getItem('printerPostman.'+id);if(v!==null)$('#'+id).value=v}}catch(e){}
 for(const id of SAVED)$('#'+id).addEventListener('change',()=>{try{localStorage.setItem('printerPostman.'+id,$('#'+id).value.trim())}catch(e){}});
+
+/* ---------- session window (launcher browser): keep the target in step with the address fields ---------- */
+const syncSession=()=>setSessionTarget($('#host').value.trim(),+$('#hport').value||80);
+for(const id of ['host','hport'])$('#'+id).addEventListener('input',syncSession);
+syncSession();
+if(location.protocol==='data:'&&isDirect())mountSession(); // the launcher opens the app as a data: page
 
 /* ---------- header (same behaviour as the original) ---------- */
 $('#login').onclick=doLogin;

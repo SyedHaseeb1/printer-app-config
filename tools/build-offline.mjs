@@ -142,7 +142,13 @@ for (const l of links) css += `/* ${l[1]} */\n` + fs.readFileSync(path.join(DOCS
 css = css.replace(/<\/style/gi, '<\\/style');
 
 const hash = 'sha256-' + crypto.createHash('sha256').update(js, 'utf8').digest('base64');
-const csp = `default-src 'none'; script-src '${hash}'; style-src 'unsafe-inline'; img-src data:; connect-src http: https:; base-uri 'none'; form-action 'none'; object-src 'none'`;
+// The session helper (docs/js/session.js) runs inline inside a sandboxed srcdoc frame, which inherits this policy:
+// its exact text must be allowed by hash too.
+const helper = /\/\*HELPER-START\*\/\s*const HELPER_JS=`([^`]*)`;\s*\/\*HELPER-END\*\//.exec(js);
+if (/HELPER-START/.test(js) && !helper) fail('could not read the HELPER_JS block of docs/js/session.js');
+if (helper && /[\\$]|<\/script/i.test(helper[1].replace(/\$\{/g, '$&'))) fail('HELPER_JS must not contain backslashes, dollar signs or a closing script tag');
+const helperHash = helper ? " 'sha256-" + crypto.createHash('sha256').update(helper[1], 'utf8').digest('base64') + "'" : '';
+const csp = `default-src 'none'; script-src '${hash}'${helperHash}; style-src 'unsafe-inline'; img-src data:; connect-src http: https:; base-uri 'none'; form-action 'none'; object-src 'none'`;
 
 let html = tpl;
 html = html.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`);

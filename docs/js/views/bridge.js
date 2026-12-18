@@ -6,6 +6,7 @@ import {head} from '../ui.js';
 import {isDirect} from '../mode.js';
 import {runProbe} from '../probe.js';
 import {isFileOrigin,launchCommands} from '../direct.js';
+import {SESSION,onSession,mountSession,setSessionTarget} from '../session.js';
 
 const CMD='python3 printer_postman.py';
 const cmdBox=(id,t)=>`<div class="cmd"><pre id="${id}">${esc(t)}</pre><button class="btn" data-copy="${id}">Copy</button></div>`;
@@ -37,6 +38,13 @@ const offlineCard=()=>{if(!isFileOrigin())return '';const c=launchCommands();ret
  <p class="sub">Or by hand (Chrome, Chromium, Brave; Chrome needs the separate profile directory for the flag to work):</p>
  ${cmdBox('cmdManual',c.manual)}
  <div class="callout warn"><b>Use that browser window only for this tool.</b> With web security off, any page you open in it could read other sites. Do not sign in anywhere or browse the web in it, and close it when you are done.</div></div>`};
+const SESS_LV={ready:'ok',denied:'bad',missing:'warn',idle:'info',starting:'info',off:'info'};
+const sessionHtml=()=>`<div class="callout ${SESS_LV[SESSION.state]||'info'}"><b>${({ready:'Session window ready',denied:'Blocked by the browser',missing:'Could not start',idle:'Not open yet',starting:'Starting',off:'Not started'})[SESSION.state]||''}</b><br>${esc(SESSION.msg)}</div>`;
+onSession(()=>{const el=$('#sessState');if(el)el.innerHTML=sessionHtml()});
+const sessionCard=()=>`<div class="card"><h3>Reads that need login: the session window (launcher browser only)</h3>
+ <p class="sub">This printer logs in with a cookie plus an XSRF-TOKEN header, which no ordinary web page can send. A window at the printer's own address can, like the printer's own web page does. With the browser started by <code>offline/launch-browser.sh</code> (web security off), this page can reach into that window: click <b>Open session window</b> in the bar at the bottom left, then log in again (Test login) or run the test with a login. In a normal browser the window opens but this page is not allowed to use it.</p>
+ <div id="sessState">${sessionHtml()}</div>
+ <div class="row" style="margin-top:8px"><button class="btn" id="sessShow">Show session bar</button></div></div>`;
 const wireCopy=el=>el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText($('#'+b.dataset.copy).textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1200)});
 
 export function vFirstRun(V){
@@ -54,7 +62,7 @@ function verdictHtml(v){
 function directPanel(el,qs){
  const o=pageOrigin();
  el.innerHTML=`<div class="callout info">${esc('Direct mode: every printer call is made by your browser with fetch(). The page is '+(o==='null'?'a local file (origin "null")':o)+'.')}</div>
- <div class="card"><h3>What to expect</h3>${firstRunLines()}</div>${offlineCard()}
+ <div class="card"><h3>What to expect</h3>${firstRunLines()}</div>${offlineCard()}${sessionCard()}
  <div class="card"><h3>Test printer</h3>
   <p class="sub">Checks, step by step, what this page can really do with the printer typed in the box at the top. It sends only read-only requests (the model name, and with a login test also the versions). Nothing is changed or printed.</p>
   <div class="two"><label class="f">Web user<input id="ptUser" value="${esc($('#user').value)}" spellcheck="false"></label><label class="f">Web password (optional, never stored)<input id="ptPass" type="password" autocomplete="off" placeholder="(empty)"></label></div>
@@ -62,6 +70,7 @@ function directPanel(el,qs){
   <div class="row" style="margin-top:12px"><button class="btn primary" id="ptRun">Test printer</button><span class="sub" id="ptTarget" style="margin:0"></span></div>
   <div id="ptOut"></div></div>`;
  wireCopy(el);
+ $('#sessShow').onclick=()=>{setSessionTarget($('#host').value.trim(),+$('#hport').value||80);mountSession()};
  $('#ptPass').oninput=()=>{if($('#ptPass').value)$('#ptLogin').checked=true};
  const target=()=>({host:$('#host').value.trim(),port:+$('#hport').value||80});
  const showT=()=>{const t=target();$('#ptTarget').textContent=t.host?'Target: http://'+t.host+':'+t.port:'No printer address yet. Enter it at the top.'};showT();

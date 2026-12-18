@@ -28,7 +28,7 @@ export function setBridgeBase(v){
 }
 const isLoopback=h=>h==='localhost'||h==='[::1]'||/^127\./.test(h);
 /* A page opened from disk reports location.origin 'file://' but sends the request header Origin: null. */
-export const pageOrigin=()=>location.protocol==='file:'?'null':location.origin;
+export const pageOrigin=()=>(location.protocol==='file:'||location.protocol==='data:')?'null':location.origin;
 
 export function markBridgeDown(){if(B.status==='ok')set('down','The bridge stopped answering.')}
 
