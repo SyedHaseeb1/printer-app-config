@@ -8,6 +8,8 @@
 // What it also depends on: the printer sending CORS headers, and (for an https page)
 // the browser letting an https page call a plain http device (mixed content).
 
+import {sessionReady,sessionFetch,SESSION} from './session.js';
+
 /* Copied from printer_postman.py: opcodes known to be read-only getters (plus login). */
 export const READ_OPCODES=new Set(['0x1002','0x1004','0x1006','0x1008','0x100b','0x100c','0x100d','0x1016','0x101c','0x101e','0x1023','0x1027','0x2000']);
 
@@ -42,6 +44,7 @@ export const STRATEGIES=[
  {id:'body-token',label:'"token" in the JSON body, next to params'},
  {id:'body-xsrf',label:'"XSRF-TOKEN" in the JSON body, next to params'},
  {id:'header',label:'XSRF-TOKEN request header (needs a preflight; only a browser started without web security gets past it)'}];
+const SESSION_STRATEGY={id:'session',label:'session window: login cookie plus XSRF-TOKEN header, sent from inside a window at the printer address (what the printer\'s own web page does)'};
 const addQuery=(path,k,v)=>path+(path.includes('?')?'&':'?')+encodeURIComponent(k)+'='+encodeURIComponent(v);
 const addBody=(body,k,v)=>{try{const o=JSON.parse(body);if(o&&typeof o==='object'&&!Array.isArray(o)){o[k]=v;return JSON.stringify(o)}}catch(e){}return body};
 /* Returns the request with the token presented the given way. */
@@ -52,10 +55,10 @@ export function withToken(strategy,tok,{path,body,headers}){
   case 'query-xsrf':path=addQuery(path,'XSRF-TOKEN',tok);break;
   case 'body-token':body=addBody(body,'token',tok);break;
   case 'body-xsrf':body=addBody(body,'XSRF-TOKEN',tok);break;
-  case 'header':headers['XSRF-TOKEN']=tok;break;}
+  case 'header':case 'session':headers['XSRF-TOKEN']=tok;break;}
  return {path,body,headers}}
 
-export const AUTH_NONE_MSG='The login worked, but the printer refuses the token in every way a web page can present it: in the URL, in the JSON body, and as an XSRF-TOKEN header (these are unverified guesses, see the Connection page). Its own web UI uses the Cookie header, which no web page may set, and a cookie set by the printer\'s reply is not sent back from a page, even in the launcher profile (measured). So pages that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, print log) cannot be read here. They work in bridge mode (Python, sends the Cookie). Without login, model and device type still work.';
+export const AUTH_NONE_MSG='The login worked, but the printer refuses the token in every way a web page can present it: in the URL, in the JSON body, and as an XSRF-TOKEN header (these are unverified guesses, see the Connection page). Its own web UI uses the Cookie header, which no web page may set, and a cookie set by the printer\'s reply is not sent back from a page, even in the launcher profile (measured). So pages that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, print log) cannot be read from here. Fix without Python: start the browser with offline/launch-browser.sh and open the session window (bar at the bottom left), then log in again; that sends the Cookie from a window at the printer address. Or use bridge mode (Python). Without login, model and device type still work.';
 
 export const isLoopbackHost=h=>{h=String(h).toLowerCase();return h==='localhost'||h==='[::1]'||h==='::1'||/^127\./.test(h)||h.endsWith('.localhost')};
 export function badTarget(host,port){
@@ -66,7 +69,11 @@ export function badTarget(host,port){
 export const printerUrl=(host,port,path)=>'http://'+host+':'+port+path;
 
 /* One fetch with a timeout that also covers reading the body. Never throws. */
-export async function run(url,init,ms,wantBody){
+export async function run(url,init,ms,wantBody,via){
+ if(via==='session'){ // inside the session window: same origin as the printer, so cookies and custom headers are allowed
+  const t0=performance.now();const r=await sessionFetch(url,{cache:'no-store',...init},ms);
+  if(!r.ok)return {ok:false,kind:r.err==='timeout'?'timeout':'network',err:new Error(r.err),ms:Math.round(performance.now()-t0)};
+  return {ok:true,resp:{status:r.status,statusText:r.statusText||'',headers:new Headers(r.headers||[]),type:'basic'},text:r.text||'',ms:Math.round(performance.now()-t0)}}
  const ctl=new AbortController();const t0=performance.now();const timer=setTimeout(()=>ctl.abort(),ms);
  try{
   const resp=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',...init,signal:ctl.signal});
@@ -85,9 +92,9 @@ export async function reach(host,port,ms=4000){
 
 /* Offline use: the page was opened straight from disk (offline/printer-postman.html), origin "null".
    There is no mixed-content problem there; CORS is the only thing that can stop a call. */
-export const isFileOrigin=()=>location.protocol==='file:';
+export const isFileOrigin=()=>location.protocol==='file:'||location.protocol==='data:';
 export const LAUNCH_SCRIPT='offline/launch-browser.sh';
-const filePath=()=>{try{return decodeURIComponent(location.pathname)}catch(e){return location.pathname}};
+const filePath=()=>{if(location.protocol!=='file:')return '/path/to/printer-postman/index.html';try{return decodeURIComponent(location.pathname)}catch(e){return location.pathname}};
 /* The exact commands for this very file (shown in messages, so the user can copy them). */
 export const launchCommands=()=>{const f=filePath();
  return {script:'./'+LAUNCH_SCRIPT,
@@ -111,7 +118,7 @@ export async function directHttp(d){
  const msg=needsConfirm(method,path);if(msg&&!d.confirmed)return {needs_confirm:msg};
  const bad=badTarget(d.host,d.port);if(bad)return {error:bad,direct:true,kind:'input'};
  if(method!=='GET'&&method!=='POST'&&method!=='HEAD')return {error:'Direct mode only sends GET and POST (CORS simple requests). '+method+' would need a preflight, which this printer refuses (501).',direct:true,kind:'input'};
- const headers={},notes=[];
+ const headers={},notes=[];let via;
  for(const [k,v] of Object.entries(d.headers||{})){
   const lk=k.toLowerCase();
   if(lk==='content-type'){if(SIMPLE_CT.test(String(v)))headers[k]=String(v);else notes.push('Content-Type "'+v+'" was sent as text/plain: it would force a CORS preflight, which this printer answers with 501. The body is unchanged.');continue}
@@ -123,10 +130,12 @@ export async function directHttp(d){
  if(body&&!Object.keys(headers).some(k=>k.toLowerCase()==='content-type'))headers['Content-Type']='text/plain';
  if(d.use_session){
   const tok=TOKENS.get(d.host),a=AUTH.get(d.host);
-  if(tok&&a&&a.state==='ok'){const w=withToken(a.strategy,tok,{path,body,headers});path=w.path;body=w.body;Object.assign(headers,w.headers);notes.push('The login token was added as: '+(STRATEGIES.find(x=>x.id===a.strategy)||{}).label+' (an unverified guess that this printer answered).')}
+  if(tok&&a&&a.state==='ok'){const w=withToken(a.strategy,tok,{path,body,headers});path=w.path;body=w.body;Object.assign(headers,w.headers);
+   if(a.strategy==='session'){via='session';notes.push('Sent from the session window (same origin as the printer): login cookie plus XSRF-TOKEN header, like the printer\'s own web page.')}
+   else notes.push('The login token was added as: '+(STRATEGIES.find(x=>x.id===a.strategy)||{}).label+' (an unverified guess that this printer answered).')}
   else if(tok)notes.push('No way of presenting the login token was found, so this request carries none.')}
  const secs=Number(d.timeout)||15;
- const r=await run(printerUrl(d.host,d.port,path),{method,headers,body},secs*1000,true);
+ const r=await run(printerUrl(d.host,d.port,path),{method,headers,body},secs*1000,true,via);
  if(!r.ok){
   if(r.kind==='timeout')return {error:'No answer within '+secs+' seconds.',direct:true,kind:'timeout',ms:r.ms};
   return {error:await explainFailure(d.host,d.port),direct:true,kind:'network',ms:r.ms}}
@@ -140,7 +149,7 @@ export async function loginRequest(d){
  const bad=badTarget(d.host,d.port);if(bad)return {error:bad,direct:true};
  // The printer's web UI sends Base64(UTF-8(password)); empty stays empty.
  const body=JSON.stringify({params:[{opcode:'0x2000',param:{account:{user:d.user||'admin',password:b64(d.password||'')}}}],timestamp:Date.now()});
- const r=await run(printerUrl(d.host,d.port,'/cgi-bin/api.cgi?opcode=0x2000'),{method:'POST',headers:{'Content-Type':'text/plain'},body},15000,true);
+ const r=await run(printerUrl(d.host,d.port,'/cgi-bin/api.cgi?opcode=0x2000'),{method:'POST',headers:{'Content-Type':'text/plain'},body},15000,true,sessionReady(d.host,d.port)?'session':undefined);
  if(!r.ok)return {error:r.kind==='timeout'?'No answer within 15 seconds.':await explainFailure(d.host,d.port),direct:true,kind:r.kind,ms:r.ms};
  let token='',errcode=null;
  try{const j=JSON.parse(r.text);errcode=j.errcode;token=j.data[0].result.account.token||''}catch(e){}
@@ -150,9 +159,10 @@ export async function loginRequest(d){
    answered without "not authenticated" (-1003 / -1002). Stops at the first that works. Sends no write opcode. */
 export async function authProbe(host,port,token,opcode='0x1006'){
  const attempts=[];let strategy=null;
- for(const st of STRATEGIES){
+ const list=sessionReady(host,port)?[SESSION_STRATEGY,...STRATEGIES]:STRATEGIES;
+ for(const st of list){
   const w=withToken(st.id,token,{path:'/cgi-bin/api.cgi?opcode='+opcode,body:JSON.stringify({params:[{opcode,param:{}}],timestamp:Date.now()}),headers:{'Content-Type':'text/plain'}});
-  const r=await run(printerUrl(host,port,w.path),{method:'POST',headers:w.headers,body:w.body},8000,true);
+  const r=await run(printerUrl(host,port,w.path),{method:'POST',headers:w.headers,body:w.body},8000,true,st.id==='session'?'session':undefined);
   let a;
   if(!r.ok)a={id:st.id,label:st.label,state:'blocked',text:r.kind==='timeout'?'no answer in time':(st.id==='header'?'blocked by the browser (the preflight is refused)':'failed')};
   else{let j=null;try{j=JSON.parse(r.text)}catch(e){}
