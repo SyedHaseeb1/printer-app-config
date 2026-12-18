@@ -1,10 +1,57 @@
 # Printer Control App
 
-A web dashboard for monitoring and controlling an ESC/POS thermal printer. An Express + Socket.io backend talks to the printer over HTTP and logs activity to SQLite. A React frontend shows status and sends commands.
+A dashboard for monitoring and controlling an ESC/POS thermal printer. The main app is now a **static, no-build HTML + JavaScript (ES modules) site in [`docs/`](docs/)** that runs entirely in the browser and can be hosted on GitHub Pages. It talks to the printer over HTTP, WebUSB or Web Serial, or uses a built-in demo simulator, and stores jobs, errors and temperature history in the browser (localStorage).
 
-> **Status: ~70% complete (9 of 11 planned tasks).** The backend API and the dashboard components exist, but a few pieces aren't wired together yet. See [Known limitations](#known-limitations) before relying on it.
+The original Express + Socket.io + SQLite backend and React/Vite frontend are retained, unchanged, in `backend/` and `frontend/` (see [Legacy backend and frontend](#legacy-backend-and-frontend)).
 
-## Features
+## Static browser app (`docs/`)
+
+- Tabs: Overview (status card, temperature chart, active alerts), Control, Queue (job history), Alerts (error log), Settings
+- Controls: beep, heat, speed, cut (full/partial), feed, reset, test print, plus a "Last sent bytes" hex viewer
+- Printer transports, selectable in Settings and remembered:
+  - **Demo simulator** (default): fake printer with drifting temperature and paper level; needs no hardware
+  - **HTTP**: `GET http://HOST:PORT/status` and `POST /raw` (`application/octet-stream`). Default host `10.32.6.93`, port `80`. If CORS blocks reading the response, requests fall back to `no-cors`: they still reach the printer, but the response (and status) cannot be read
+  - **WebUSB**: claims a printer-class USB interface with a bulk OUT endpoint
+  - **Web Serial**: configurable baud rate; reads paper status via `GS r 1` when the printer answers
+- Polling in the browser (default 2 s, configurable 1-60 s) replaces Socket.io
+- Jobs, error log, temperature history and settings persist in localStorage; data older than 7 days (configurable) is deleted automatically, and Settings has a "Clear stored data" button
+- Command values are validated (0 is a valid value); state uses one camelCase shape; no hardcoded URLs; no external network requests
+
+WebUSB and Web Serial cannot report a printhead temperature, so the temperature shows "n/a" for those transports.
+
+### Run locally
+
+```bash
+cd docs
+python3 -m http.server 8000     # any static file server works
+# open http://localhost:8000
+```
+
+Open it via `http://localhost` rather than `file://`, because browsers do not load ES modules from `file://`. WebUSB and Web Serial also need a secure context (`https://` or `localhost`).
+
+### Deploy on GitHub Pages
+
+1. Push the repository to GitHub.
+2. Go to **Settings -> Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, select branch **main** and folder **/docs**, then save.
+4. Open the URL GitHub shows (`https://<user>.github.io/<repo>/`).
+
+`docs/.nojekyll` disables Jekyll processing. There is no build step.
+
+Limitations when hosted on GitHub Pages:
+
+- **Mixed content:** Pages is served over `https`, and browsers block `https` pages from calling a plain `http://` printer. The HTTP transport therefore will not work against a LAN printer from the hosted page (the app detects this and says so). Open the page via `http://localhost` (as above), or use WebUSB, Web Serial or Demo.
+- **CORS:** the printer or bridge must send CORS headers for status to be readable; otherwise the app can only send fire-and-forget commands.
+- **Browser support:** WebUSB and Web Serial work in Chromium-based browsers (Chrome, Edge, Opera) only; Firefox and Safari do not support them. HTTP and Demo work everywhere. Those options are disabled with an explanation when unsupported.
+- Data is stored per browser and per origin; it is not shared between devices.
+
+## Legacy backend and frontend
+
+The sections below describe the original Node/React implementation, which is kept for reference and still works as described. It is not required for the static app.
+
+> **Legacy status: ~70% complete (9 of 11 planned tasks).** The legacy backend API and dashboard components exist, but a few pieces are not wired together (see [Known limitations (legacy)](#known-limitations-legacy)). The static app in `docs/` fixes these issues: the poller is started, the dashboard is mounted, the state is camelCase everywhere, values of `0` are accepted and nothing is hardcoded to localhost.
+
+## Features (legacy)
 
 - Printer commands: beep, heat, speed, cut, feed, reset
 - Live printer state pushed to the browser over Socket.io
@@ -12,7 +59,7 @@ A web dashboard for monitoring and controlling an ESC/POS thermal printer. An Ex
 - REST API for status, logs and temperature graphs
 - Single-process production mode: the backend serves the built frontend
 
-## Tech stack
+## Tech stack (legacy)
 
 | Layer | Technology |
 |-------|------------|
@@ -24,6 +71,9 @@ A web dashboard for monitoring and controlling an ESC/POS thermal printer. An Ex
 
 ```
 printer-control-app/
+├── docs/                     # static browser app (GitHub Pages), no build step
+│   ├── index.html, css/, .nojekyll
+│   └── js/                   # app, escpos, state, poller, storage, transports/, ui/
 ├── backend/
 │   ├── src/
 │   │   ├── index.ts          # Express + Socket.io server, /health, static serving
@@ -41,7 +91,7 @@ printer-control-app/
 └── package.json
 ```
 
-## How it talks to the printer
+## How it talks to the printer (legacy)
 
 The backend does not use CUPS, IPP or a serial port. `PrinterClient` makes plain HTTP calls to the printer (or a print-server bridge in front of it):
 
@@ -50,7 +100,7 @@ The backend does not use CUPS, IPP or a serial port. `PrinterClient` makes plain
 
 Your printer or bridge must expose those two endpoints.
 
-## Getting started
+## Getting started (legacy)
 
 ### Prerequisites
 
@@ -107,7 +157,7 @@ npm run type-check -w frontend
 
 There is no test suite yet.
 
-## API
+## API (legacy)
 
 All JSON responses use `{ success, data?, error? }`. Command responses also include `action`.
 
@@ -137,7 +187,7 @@ curl -X POST http://localhost:3000/api/command/feed \
   -d '{"lines": 3}'
 ```
 
-## Known limitations
+## Known limitations (legacy)
 
 This is a work in progress. Things to know:
 
@@ -150,7 +200,7 @@ This is a work in progress. Things to know:
 - **No tests**, Dockerfile or CI yet.
 - Command handlers use `parseInt(x || default)`, so an explicit `0` becomes the default value.
 
-## Roadmap
+## Roadmap (legacy)
 
 - Start the poller and push live updates to clients
 - Mount the dashboard in `App.tsx` and align the state field names
