@@ -1,7 +1,7 @@
 import {$,esc,hist} from './state.js';
 import {ERR,EDLBL,HDR,NAV} from './data.js';
 import {explain,statusText} from './explain.js';
-import {curlOf,parse} from './api.js';
+import {curlOf} from './api.js';
 export const head=(t,d,a)=>`<div class="head"><div><h1>${esc(t)}</h1>${d?`<p class="sub">${esc(d)}</p>`:''}</div><div>${a||''}</div></div>`;
 export const edHtml=x=>x.ed?`<div class="ed"><span class="bdg ${x.ed.e}">${EDLBL[x.ed.e]}</span> ${esc(x.ed.h)}</div>`:'';
 export const kvHtml=rows=>'<div class="kvs">'+rows.map(x=>`<div class="k">${esc(x.l)}${x.l!==x.k?`<small>${esc(x.k)}</small>`:''}</div><div class="v">${esc(x.v)}</div><div class="m">${esc(x.m)}${x.g?'<span class="guess" title="Educated guess from the web UI field names, not confirmed">guess</span>':''}${edHtml(x)}</div>`).join('')+'</div>';

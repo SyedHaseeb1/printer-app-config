@@ -1,5 +1,5 @@
-import {$,esc,S} from '../state.js';
-import {OPS,ERR,CFG,EDLBL,DPI_H,DPI_V,TCP,cidr,onoff} from '../data.js';
+import {$,esc} from '../state.js';
+import {OPS,ERR,CFG,EDLBL,TCP} from '../data.js';
 import {explain} from '../explain.js';
 import {cfg,post,callOp,ensure,tq,resOf} from '../api.js';
 import {bridgeBase} from '../bridge.js';

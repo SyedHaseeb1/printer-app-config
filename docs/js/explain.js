@@ -1,4 +1,4 @@
-import {ERR,DPI_H,DPI_V,LBL,EDIT,LOGOT,ALIGN,cidr,onoff,logCount} from './data.js';
+import {DPI_H,DPI_V,LBL,EDIT,LOGOT,ALIGN,cidr,onoff,logCount} from './data.js';
 export function explain(op,j){
  const rows=[];const R=(k,v,m,g)=>rows.push({k,l:LBL[k]||k,v:(v===undefined||v===null||v==='')?'(empty)':String(v),m:m||'',g:!!g,ed:EDIT[k]||null});
  const d=j.data&&j.data[0];if(!d)return rows;const r=d.result||{};
