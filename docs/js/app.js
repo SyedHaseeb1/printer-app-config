@@ -24,7 +24,7 @@ for(const id of SAVED)$('#'+id).addEventListener('change',()=>{try{localStorage.
 const syncSession=()=>setSessionTarget($('#host').value.trim(),+$('#hport').value||80);
 for(const id of ['host','hport'])$('#'+id).addEventListener('input',syncSession);
 syncSession();
-if(location.protocol==='data:'&&isDirect())mountSession(); // the launcher opens the app as a data: page
+if(location.protocol==='blob:'&&isDirect())mountSession(); // the launcher opens the app as a blob: page (via a data: bootstrap)
 
 /* ---------- header (same behaviour as the original) ---------- */
 $('#login').onclick=doLogin;

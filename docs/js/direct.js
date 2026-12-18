@@ -92,7 +92,7 @@ export async function reach(host,port,ms=4000){
 
 /* Offline use: the page was opened straight from disk (offline/printer-postman.html), origin "null".
    There is no mixed-content problem there; CORS is the only thing that can stop a call. */
-export const isFileOrigin=()=>location.protocol==='file:'||location.protocol==='data:';
+export const isFileOrigin=()=>['file:','data:','blob:'].includes(location.protocol);
 export const LAUNCH_SCRIPT='offline/launch-browser.sh';
 const filePath=()=>{if(location.protocol!=='file:')return '/path/to/printer-postman/index.html';try{return decodeURIComponent(location.pathname)}catch(e){return location.pathname}};
 /* The exact commands for this very file (shown in messages, so the user can copy them). */

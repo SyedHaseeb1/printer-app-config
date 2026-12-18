@@ -14,12 +14,22 @@ Measured on the real printer's replies (a read-only probe): `GET` replies carry 
 | --- | --- | --- |
 | Model and device type (0x100b, 0x100c), no login | **Works** | Works |
 | Login (0x2000) as text/plain, token read from the reply | **Works** | Works |
-| Reads that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, scanner, print log) | **Not known to work.** After login the page tries the token in the URL, in the JSON body and as an `XSRF-TOKEN` header, read-only, and reports which one the printer answered without `-1003`. These are unverified guesses. The printer's own web UI sends `Cookie: TOKEN=...` plus `XSRF-TOKEN`; a page cannot set `Cookie` | The header guess can be sent (no preflight), `Cookie` still cannot, so a printer that needs it still answers `-1003` |
+| Reads that need login (versions, network, Wi-Fi, print settings, cutter, Bluetooth, scanner, print log) | **Not known to work.** After login the page tries the token in the URL, in the JSON body and as an `XSRF-TOKEN` header, read-only, and reports which one the printer answered without `-1003`. These are unverified guesses. The printer's own web UI sends `Cookie: TOKEN=...` plus `XSRF-TOKEN`; a page cannot set `Cookie` | **Works, via the session window** (measured on a mock that behaves like the printer): a small window at the printer's own address sends the cookie and the `XSRF-TOKEN` header the way the printer's own page does. See "Session window" below |
 | Overview / printable report | Model and device type; sections that need login say why they are empty. The serial number is not shown or written to the report | Same |
 | Raw port 9100 (live status, ESC/POS, ticket print, port check) | Impossible in a browser | Impossible |
 | Bridge mode (`printer_postman.py`) | Everything, including the Cookie | |
 
-Measured for the launcher profile: a cookie set by a cross-origin reply (`Set-Cookie: TOKEN=...`, plain, so SameSite=Lax) is **not** sent back by a later `fetch` (even with `credentials: include`, which web security off allows against `Access-Control-Allow-Origin: *`; a normal browser refuses that combination outright). So the launcher does not give you the Cookie.
+Measured for the launcher profile (Chromium 153 and Brave 154, Linux, headless): a cookie set by a cross-origin reply (`Set-Cookie: TOKEN=...` with no `SameSite`, so Lax by default) is **never stored** when the page fetches it, whatever the flags. With `credentials: include` against `Access-Control-Allow-Origin: *`, a normal browser refuses the request outright; web security off allows it, but the cookie jar stays empty and the next request has no `Cookie`. Combinations tried and found to have no effect: `--disable-features=SameSiteByDefaultCookies,CookiesWithoutSameSiteMustBeSecure,ThirdPartyStoragePartitioning,TrackingProtection3pcd,BlockThirdPartyCookies`, `--test-type`, `XMLHttpRequest` with `withCredentials`, a page on `http://localhost`, a page from `file://`, a page from `data:`. (This Chromium has no working switch for legacy SameSite behaviour; only an enterprise policy file under `/etc`, which this project does not touch.) What does work is below.
+
+### Session window: reads that need login, browser only (launcher browser)
+
+A window that is itself at the printer's address is same-origin and first-party, so inside it a plain `fetch()` stores and sends the cookie and may set `XSRF-TOKEN` without a preflight, exactly like the printer's own web page. With web security off, the app page can run `fetch()` inside that window. Measured on a mock with the printer's rules (Cookie `TOKEN` plus `XSRF-TOKEN` required, `OPTIONS` 501, `Set-Cookie` without `SameSite`): login and an authenticated read (`0x1006`) return data, the mock sees `Cookie: TOKEN=...` and `XSRF-TOKEN`, writes still ask for confirmation first.
+
+1. Run `offline/launch-browser.sh`. It opens the app as a `blob:` page (a tiny `data:` bootstrap un-gzips the page; built on the fly with `gzip` and `base64`, nothing is served). Chrome never lets a `file://` page reach into another window, even with web security off (measured), a `data:`/`blob:`/`http:` page can. A `blob:` page has no `localStorage`, so the IP is not remembered between runs. `--file` opens the plain file instead (no session window).
+2. Type the printer's IP, click **Open session window** in the bar at the bottom left (a real click is needed to open the pop-up), then **Test login** or run the Overview.
+3. Leave the session window open. Closing it ends the session.
+
+Flags: both `--disable-web-security` and `--disable-site-isolation-trials` are needed (each alone: the window is not accessible). Honoured on Chromium 153 and Brave 154; flag support can change between releases, so if it stops working after an update the Connection page says "Blocked by the browser". The page cannot tell whether the printer accepts this exchange until you try it on the real printer: that part is untested.
 
 ### Publish on GitHub Pages
 
@@ -34,12 +44,12 @@ A page opened from disk has the origin `null`: no mixed-content problem, and **C
 ```sh
 offline/launch-browser.sh        # honours BROWSER=chromium; also finds google-chrome, brave, edge
 # by hand:
-chromium --user-data-dir=/tmp/printer-postman-profile --disable-web-security --disable-site-isolation-trials "file://$PWD/index.html"
+chromium --user-data-dir=/tmp/printer-postman-profile --disable-web-security --disable-site-isolation-trials "file://$PWD/index.html"   # no session window on file:// pages
 ```
 
-> **Warning.** The launcher starts the browser with web security **off**, in a throwaway profile (`/tmp/printer-postman-profile`), and opens only the local file. In that window any page can read other sites' data. Use it **only for this tool**: no other websites, no sign-ins, no extensions. Close it when done. Chrome needs the separate `--user-data-dir` for the flag to take effect. Firefox and Safari have no equivalent. You probably do not need it: this printer already sends `Access-Control-Allow-Origin: *`.
+> **Warning.** The launcher starts the browser with web security **off**, in a throwaway profile (`/tmp/printer-postman-profile`), and opens only the local Printer Postman page. In that window any page can read other sites' data. Use it **only for this tool**: no other websites, no sign-ins, no extensions. Close it when done. Chrome needs the separate `--user-data-dir` for the flag to take effect. Firefox and Safari have no equivalent. You do not need it for model and device type (this printer already sends `Access-Control-Allow-Origin: *`); you need it only for the session window.
 
-**Still impossible in any browser, offline or not:** raw TCP on port 9100, the `Cookie` request header, and PDF files saved to disk (use Print, Save as PDF). Those need `printer_postman.py` (bridge mode).
+**Still impossible in any browser, offline or not:** raw TCP on port 9100, setting the `Cookie` request header from a page (the session window works around it by living at the printer's address), and PDF files saved to disk (use Print, Save as PDF). Those need `printer_postman.py` (bridge mode).
 
 **Does my printer send CORS headers?** Two read-only commands you can run yourself (replace `PRINTER_IP`; they change and print nothing):
 
@@ -216,7 +226,8 @@ Tested against local mock servers on `127.0.0.1` only (a mock Sunmi HTTP API wit
 | Real-printer-like mock, normal browser | `GET`/`POST text/plain` readable; JSON and `XSRF-TOKEN` requests die at the refused preflight (the POST never arrives); login works; every token guess is refused, so the verdict is "works without login; reads that need login are refused" and the Overview shows model and device type plus a "Needs login" card. No request that is not a simple request is ever sent. |
 | Mock that accepts the token in the URL, or in the JSON body | The probe finds it, labels it an unverified guess, and the login-needed pages then read fully. |
 | Same real-like mock, browser from `launch-browser.sh` | No preflight is sent, so the `XSRF-TOKEN` header reaches the mock, but no `Cookie` ever does: still refused. A mock that accepts only the header is read fully there. |
-| Cookie set by a cross-origin reply, `credentials: include` | Normal browser: the fetch is refused (wildcard `ACAO` with credentials). Web security off: allowed, but the cookie is not sent back on the next request. |
+| Session window (launcher, blob: page, real mouse click on the bar) | Cookie plus `XSRF-TOKEN` reach the mock, authenticated reads return data, Overview shows everything, probe verdict ok, write confirm works. Same on Brave 154. On a `file://` page the window is denied ("Blocked by the browser"). |
+| Cookie set by a cross-origin reply, `credentials: include` | Normal browser: the fetch is refused (wildcard `ACAO` with credentials). Web security off: allowed, but the cookie is never stored (cross-site `Set-Cookie` without `SameSite`), whatever the cookie-related flags. |
 | ACAO `*` / `null` / none, text/plain POST, no preflight | Readable with `*` and `null`; with none, unreadable in a normal browser and readable under the launcher flags. |
 | Write opcode, confirm dialog | Cancel sends nothing; OK sends exactly once, as text/plain with no custom header. |
 | Root `index.html` and `docs/index.html` over http, bridge mode | Same suite passes; the bridge smoke test passes against both. |

@@ -7,7 +7,7 @@
 //
 // Reaching into that window from this page needs the browser to run with web security off (offline/launch-browser.sh).
 // The page that opens the window must not be a file:// page (Chrome never grants file pages that access), so the launcher
-// opens the app as a data: URL. A user click is needed to open a pop-up window, and a click on a button in THIS page cannot
+// opens the app from a blob: URL (a data: bootstrap decompresses the page and navigates to it). A user click is needed to open a pop-up window, and a click on a button in THIS page cannot
 // be handed to a sandboxed frame, so the button lives in a small sandboxed frame (opaque origin, scripts and popups only) that
 // owns the window and answers fetch requests over postMessage. Everything here is measured on mocks; see the README.
 
@@ -54,7 +54,7 @@ function onMessage(e){
  if(m.t==='hello'){sendTarget();set('idle','Click "Open session window" in the bar at the bottom left.');return}
  if(m.t==='status'){
   if(m.state==='ready')set('ready','Session window open at '+SESSION.origin+'.');
-  else if(m.state==='denied')set('denied','The browser does not let this page use the session window: web security is on. Start the browser with offline/launch-browser.sh.');
+  else if(m.state==='denied')set('denied','The browser does not let this page use the session window. Either web security is on (start the browser with offline/launch-browser.sh), or this is a file:// page, which Chrome never allows (the launcher opens a blob: page unless you pass --file).');
   else if(m.state==='blocked')set('idle','The pop-up was blocked. Allow pop-ups for this page and click the button again.');
   else if(m.state==='closed')set('idle','The session window was closed. Click "Open session window" to open it again.');
   return}

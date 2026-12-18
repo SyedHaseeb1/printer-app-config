@@ -75,7 +75,7 @@ if [ "$usefile" = 1 ]; then
 else
   # data: URL = tiny bootstrap page + the gzipped, base64-encoded app. Needs gzip and base64 (standard tools).
   payload="$(gzip -9 -n -c "$page" | base64 | tr -d '\n')"
-  boot='<!doctype html><meta charset="utf-8"><title>Printer Postman</title><body>Starting...<script>(async()=>{const b=atob("'"$payload"'");const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);const t=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text();document.open();document.write(t);document.close()})()</script>'
+  boot='<!doctype html><meta charset="utf-8"><title>Printer Postman</title><body>Starting...<script>(async()=>{const b=atob("'"$payload"'");const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);const t=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text();location.replace(URL.createObjectURL(new Blob([t],{type:"text/html"})))})()</script>'
   url="data:text/html;charset=utf-8,$(printf '%s' "$boot" | sed -e 's/%/%25/g' -e 's/#/%23/g' -e 's/</%3C/g' -e 's/>/%3E/g' -e 's/"/%22/g' -e 's/ /%20/g')"
 fi
 exec "$bin" \
