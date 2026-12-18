@@ -18,13 +18,15 @@ const modeSwitch=()=>{const d=isDirect();return `<div class="seg" role="group" a
 
 export const firstRunLines=()=>isFileOrigin()?`<ul>
  <li><b>You opened this page from a file (offline).</b> The page calls the printer's IP address straight from your browser. No server, no Python, no internet.</li>
- <li><b>Works:</b> reading the printer's web API (model, versions, network, print settings, print log) and sending your own requests, with a confirmation before anything that could change settings.</li>
+ <li><b>Works without login:</b> model and device type. Direct mode sends only simple requests (GET/POST, Content-Type text/plain, no custom headers), because this printer answers the CORS preflight with 501.</li>
+ <li><b>Needs login, and may not work:</b> versions, network, Wi-Fi, print settings, cutter, Bluetooth, print log. The printer's own page authenticates with a Cookie header, which a web page cannot set. The Test printer page tries the token in the URL and JSON body (unverified guesses) and tells you the result. Otherwise use bridge mode.</li>
  <li><b>The one thing that can block it is CORS.</b> A file page has the origin "null". If the printer sends no CORS headers, the browser lets the request go out but hides the reply. There is no mixed-content problem for a local file.</li>
  <li><b>Remedy:</b> open this file with the offline launcher (<code>offline/launch-browser.sh</code>), a separate browser profile with web security off, used only for this tool. The Connection page shows the exact command.</li>
  <li><b>Cannot work in a browser:</b> raw port 9100 (live status, ESC/POS bytes, ticket printing), the port check, and login if the printer insists on the Cookie header.</li>
  <li><b>Not sure?</b> Run the test: it measures each of these against your printer and tells you what to change.</li></ul>`:`<ul>
- <li><b>Works:</b> reading the printer's web API (model, versions, network, print settings, print log) and sending your own requests, with a confirmation before anything that could change settings.</li>
- <li><b>Needs the printer's help:</b> the printer must send CORS headers, otherwise the browser hides every reply from this page.</li>
+ <li><b>Works without login:</b> model and device type. Direct mode sends only simple requests (GET/POST, Content-Type text/plain, no custom headers), because this printer answers the CORS preflight with 501.</li>
+ <li><b>Needs login, and may not work:</b> versions, network, Wi-Fi, print settings, cutter, Bluetooth, print log. The printer's own page authenticates with a Cookie header, which a web page cannot set. The Test printer page tries the token in the URL and JSON body (unverified guesses) and tells you the result. Otherwise use bridge mode.</li>
+ <li><b>Needs the printer's help:</b> the printer must send Access-Control-Allow-Origin on its replies, otherwise the browser hides every reply from this page.</li>
  <li><b>On https (GitHub Pages):</b> the browser blocks calls to a plain http printer unless you allow "Insecure content" for this site, or open the page from http://localhost.</li>
  <li><b>Cannot work in a browser:</b> raw port 9100 (live status, ESC/POS bytes, ticket printing), the port check, and login if the printer insists on the Cookie header.</li>
  <li><b>Not sure?</b> Run the test: it checks each of these against your printer and tells you what to change.</li></ul>`;

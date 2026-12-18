@@ -3,7 +3,7 @@ import {OPS,ERR,CFG,EDLBL,TCP} from '../data.js';
 import {explain} from '../explain.js';
 import {cfg,post,callOp,ensure,tq,resOf,cookieHint} from '../api.js';
 import {isDirect} from '../mode.js';
-import {WHY_TCP,WHY_PORTS} from '../direct.js';
+import {WHY_TCP,WHY_PORTS,authInfo,AUTH_NONE_MSG} from '../direct.js';
 import {bridgeBase} from '../bridge.js';
 import {tiles} from './live.js';
 import {decodeTcp} from './tcp.js';
@@ -11,7 +11,7 @@ export const buildR=D=>{const g=op=>resOf(D.x[op]);const R={ps:g('0x1008'),cu:g(
  R.ps.printer=R.ps.printer||{};R.ps.default_charset=R.ps.default_charset||{};R.cu.top_logo=R.cu.top_logo||{};R.cu.bottom_logo=R.cu.bottom_logo||{};return R};
 export async function collectAll(step){
  const D={when:new Date(),host:cfg().host,x:{},tcp:[]};
- step('Reading model and serial number');D.x['0x100b']=await callOp('0x100b',0);D.x['0x100c']=await callOp('0x100c',0);
+ step('Reading model and device type');D.x['0x100b']=await callOp('0x100b',0);D.x['0x100c']=await callOp('0x100c',0);
  step('Logging in to the web interface');D.en=await ensure();
  if(D.en.ok){for(const [op,t] of [['0x1006','device versions'],['0x1002','Ethernet settings'],['0x1004','Wi-Fi settings'],['0x1008','print settings'],['0x1016','cutter and logo settings'],['0x101c','Bluetooth'],['0x1023','scanner settings'],['0x101e','print log'],['0x1027','Hyper Wi-Fi']]){step('Reading '+t);D.x[op]=await callOp(op,1)}}
  if(isDirect()){step('Skipping live status and port check (they need raw TCP, not possible in direct mode)');D.rawErr=WHY_TCP;D.live={direct:true};D.tiles=tiles(D.live);D.ports={error:WHY_PORTS,direct:true};D.R=buildR(D);return D}
@@ -23,7 +23,10 @@ export async function collectAll(step){
  D.R=buildR(D);return D}
 export function findings(D){const F=[];const add=(s,t,d)=>F.push({s,t,d:d||''});const p=D.R.ps.printer||{};
  const idx=D.x['0x100b'];if(!idx||idx.fail)add('bad','The printer web interface could not be reached',(idx&&idx.fail)||'');
- if(D.en&&!D.en.ok)add('warn','Could not log in to the web interface','The printer rejected the user or password, so most settings could not be read.');
+ if(D.en&&!D.en.ok){
+  if(D.en.error)add('bad','The login request could not be sent or its reply could not be read',D.en.error+' This is a connection or browser problem, not a wrong password.');
+  else add('warn','The printer answered and refused the login','It replied'+(D.en.errcode!==undefined&&D.en.errcode!==null?' (errcode '+D.en.errcode+')':'')+' but gave no token, so most settings could not be read. Check the web user and password.')}
+ else if(D.en&&isDirect()&&authInfo(D.host)&&authInfo(D.host).state==='none')add('warn','Login worked, but reads that need login are refused (not authenticated)',AUTH_NONE_MSG);
  D.tiles.forEach(t=>{if(t.s==='bad')add('bad',t.l+': '+t.t,t.n);if(t.s==='warn')add('warn',t.l+': '+t.t,t.n)});
  if(D.en&&D.en.ok&&!$('#pass').value)add('warn','The web admin password is empty','Anyone on the network can log in and change every setting, including the network address.');
  if(p.print_horizontal_accuracy||p.print_vertical_accuracy)add('warn','Resolution is not the standard 203 dpi','Feed distances and margins differ from a standard printer.');
@@ -43,9 +46,10 @@ export function findings(D){const F=[];const add=(s,t,d)=>F.push({s,t,d:d||''});
 const REPORT_CSS=`@page{size:A4;margin:15mm 14mm}*{box-sizing:border-box}body{font:10.5pt/1.45 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1b1f24;margin:0}h1{font-size:22pt;margin:0 0 3pt}h2{font-size:13pt;margin:20pt 0 6pt;padding-bottom:3pt;border-bottom:2px solid #2563eb;break-after:avoid}h3{font-size:11pt;margin:12pt 0 4pt;break-after:avoid}.sub{color:#667085;margin:0 0 8pt}table{width:100%;border-collapse:collapse;margin:4pt 0 8pt;font-size:9.3pt}th,td{text-align:left;vertical-align:top;padding:4pt 6pt;border-bottom:1px solid #e4e7ec}th{background:#f1f3f6;font-weight:600;font-size:8.3pt;color:#475467}tr{break-inside:avoid}.k{font-weight:600;width:19%}.v{font-weight:600;width:15%}.mut{color:#667085}.badge{display:inline-block;padding:1pt 7pt;border-radius:9pt;font-size:8.3pt;font-weight:600;white-space:nowrap}.ok{background:#e8f6ec;color:#15803d}.bad{background:#fdecec;color:#c62828}.warn{background:#fdf3e1;color:#b45309}.info{background:#eef1f5;color:#475467}pre{font:7.8pt/1.4 ui-monospace,Menlo,Consolas,monospace;background:#f6f7f9;padding:6pt;border-radius:4pt;white-space:pre-wrap;word-break:break-all;margin:3pt 0 8pt}thead{display:table-header-group}.pb{break-before:page}.foot{margin-top:18pt;color:#667085;font-size:8.5pt}`;
 export function reportHtml(D){const e=esc,R=D.R;
  const rKV=rows=>'<table><tr><th>Setting</th><th>Value</th><th>What it means</th><th>Can it be set?</th></tr>'+rows.map(x=>`<tr><td class="k">${e(x.l)}</td><td class="v">${e(x.v)}</td><td>${e(x.m)}${x.g?' <span class="mut">(best guess)</span>':''}</td><td>${x.ed?`<span class="badge ${({yes:'ok',no:'info',nf:'info',unk:'warn'})[x.ed.e]}">${EDLBL[x.ed.e]}</span><div class="mut">${e(x.ed.h)}</div>`:''}</td></tr>`).join('')+'</table>';
- const opRows=op=>{const x=D.x[op];if(!x)return '<p class="mut">Not read, because login was not possible.</p>';if(x.fail)return `<p class="mut">Not available: ${e(x.fail)}</p>`;if(x.j&&x.j.errcode!==1)return `<p class="mut">The printer replied: ${e(ERR[x.j.errcode]||x.j.errcode)}.</p>`;return rKV(explain(op,x.j))};
+ const hideSn=o=>isDirect()?JSON.parse(JSON.stringify(o,(k,v)=>k==='sn'?'(not recorded)':v)):o;
+ const opRows=op=>{const x=D.x[op];if(!x)return '<p class="mut">Not read, because login was not possible.</p>';if(x.authNone)return '<p class="mut">Needs login. The printer refuses the login token from a web page (see the Summary), so this section is empty. Bridge mode can read it.</p>';if(x.fail)return `<p class="mut">Not available: ${e(x.fail)}</p>`;if(x.j&&x.j.errcode!==1)return `<p class="mut">The printer replied: ${e(ERR[x.j.errcode]||x.j.errcode)}.</p>`;return rKV(explain(op,hideSn(x.j)))};
  const id=resOf(D.x['0x100b']);const di=R.di;const F=findings(D);
- let b=`<h1>Printer report</h1><p class="sub">${e(id.model||di.model||'Printer')} &middot; serial ${e(id.sn||di.sn||'?')} &middot; ${e(D.host)}<br>Created ${e(D.when.toLocaleString())} with Printer Postman. Every check was read-only: nothing was printed or changed.</p>`;
+ let b=`<h1>Printer report</h1><p class="sub">${e(id.model||di.model||'Printer')} &middot; ${isDirect()?'serial number not recorded':'serial '+e(id.sn||di.sn||'?')} &middot; ${e(D.host)}<br>Created ${e(D.when.toLocaleString())} with Printer Postman. Every check was read-only: nothing was printed or changed.</p>`;
  b+='<h2>1. Summary</h2><table><tr><th style="width:11%">Level</th><th style="width:38%">Finding</th><th>Details</th></tr>'+F.map(f=>`<tr><td><span class="badge ${f.s}">${({ok:'OK',info:'Note',warn:'Warning',bad:'Problem'})[f.s]}</span></td><td class="k" style="width:auto">${e(f.t)}</td><td>${e(f.d)}</td></tr>`).join('')+'</table>';
  b+='<h2>2. Printer identity and versions</h2>'+(D.x['0x1006']?opRows('0x1006'):opRows('0x100b'))+'<h3>Paper width</h3>'+opRows('0x100c');
  b+='<h2>3. Live status</h2><p class="sub">What the printer reported over its raw print port at the time of the check.</p><table><tr><th>Item</th><th>Status</th><th>Detail</th></tr>'+D.tiles.map(t=>`<tr><td class="k">${e(t.l)}</td><td><span class="badge ${t.s==='na'?'info':t.s}">${e(t.t)}</span></td><td>${e(t.n)}</td></tr>`).join('')+'</table><p class="mut">Cash drawer: this printer\'s two drawer readings disagree, so the drawer state is not reliable.</p>';
@@ -61,7 +65,7 @@ export function reportHtml(D){const e=esc,R=D.R;
   return `<tr><td class="k" style="width:auto">${e(i.n)}</td><td>${e(now)}</td><td>${ed}${i.r?`<br><span class="badge ${i.r==='low'?'ok':(i.r==='med'?'warn':'bad')}">${({low:'low risk',med:'medium risk',high:'high risk'})[i.r]}</span>`:''}</td><td>${e(i.eff)}<div class="mut">How: ${e(i.how)}</div></td></tr>`}).join('')+'</table>'});
  b+='<h2 class="pb">Appendix A. Raw print port replies</h2><table><tr><th>Query</th><th>Bytes sent</th><th>Reply</th><th>Meaning</th></tr>'+(D.tcp.length?D.tcp.map(t=>`<tr><td class="k" style="width:auto">${e(t.name)}</td><td>${e(t.hex)}</td><td>${e(t.reply||'(none)')}</td><td>${e(t.meaning)}</td></tr>`).join(''):`<tr><td colspan="4">${e(D.rawErr||'No replies.')}</td></tr>`)+'</table>';
  b+='<h2>Appendix B. Raw web API replies</h2>';
- ['0x100b','0x100c','0x1006','0x1002','0x1004','0x1008','0x1016','0x101c','0x1023','0x101e','0x1027'].forEach(op=>{const x=D.x[op];if(!x)return;b+=`<h3>Opcode ${op}${OPS[op]?' - '+e(OPS[op].t):''}</h3><pre>${e(x.j?JSON.stringify(x.j,null,1):(x.fail||(x.r&&x.r.body)||''))}</pre>`});
+ ['0x100b','0x100c','0x1006','0x1002','0x1004','0x1008','0x1016','0x101c','0x1023','0x101e','0x1027'].forEach(op=>{const x=D.x[op];if(!x)return;b+=`<h3>Opcode ${op}${OPS[op]?' - '+e(OPS[op].t):''}</h3><pre>${e(x.j?JSON.stringify(hideSn(x.j),null,1):(x.fail||(x.r&&x.r.body)||''))}</pre>`});
  b+='<p class="foot">Items marked "best guess" were inferred from the names of fields in the printer\'s web page and are not confirmed. Generated by Printer Postman.</p>';
  b=b.replace(/<table><tr>(<th[^]*?<\/tr>)/g,'<table><thead><tr>$1</thead><tbody>').replace(/<\/table>/g,'</tbody></table>');
  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Printer report ${e(D.host)}</title><style>${REPORT_CSS}</style></head><body>${b}</body></html>`}
