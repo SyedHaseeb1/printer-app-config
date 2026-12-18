@@ -16,7 +16,7 @@ export async function runProbe(o,on){
  /* (a) page origin and protocol */
  const https=location.protocol==='https:',loop=isLoopbackHost(host);
  R.mixed=https&&!loop;
- const o2=location.origin==='null'?'a local file':location.origin;
+ const o2=location.protocol==='file:'?'a local file':location.origin;
  R.file=isFileOrigin();
  if(R.file)add('a','info','This page is a local file (offline mode)','Origin: null (the browser\'s name for a page opened from disk). There is no mixed-content problem: a file page may call a plain http printer. The only thing that can stop a call is CORS, which the next steps measure. (Chrome may still ask once for permission to reach devices on your local network.)');
  else if(R.mixed)add('a','warn','This page is https, the printer is plain http','Page: '+o2+'. The printer at http://'+host+':'+port+' is not https, so the browser treats the call as mixed content and normally blocks it. Fixes are listed at the end. The next steps will show whether it is blocked in your browser.');

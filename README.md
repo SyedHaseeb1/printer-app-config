@@ -39,8 +39,6 @@ How to read the output:
 - Command 1 answers `200` or `204` and lists `Access-Control-Allow-Origin` (`*` or `null`), `Access-Control-Allow-Methods` containing `POST`, and `Access-Control-Allow-Headers` containing `content-type` and `xsrf-token` (or `*`): login and token calls pass the preflight. A `404`/`405`, or missing `Allow-Headers`, means the browser blocks JSON POSTs and the token header even if command 2 is readable.
 - Both fully allowed: you do not need the launcher; plain `offline/printer-postman.html` is enough (Chrome may ask once to allow "local network" access: choose Allow).
 
-Paste either output into an issue if the page and the commands disagree.
-
 A small tester for Sunmi network printers. It reads a printer's settings and status, explains them in plain English, builds a report, sends custom requests, and (in bridge mode) can print a dummy ticket. Everything that could change or print anything asks you to confirm first.
 
 ## Two ways to run it
@@ -197,4 +195,15 @@ Tested against local mock servers on `127.0.0.1` only (a mock Sunmi HTTP API wit
 - Bridge mode smoke test against the existing bridge and mock: mode switch, connect check, reads, login with Cookie and token header, live status over TCP, ticket print enabled, PDF path, and the setup help when the bridge is down.
 - No console errors other than the browser's own CORS and network lines.
 
-**Not tested:** a real printer (whether it sends CORS headers, accepts the token without the Cookie, or answers `OPTIONS` is unknown), a real GitHub Pages deployment, Chrome's local network permission prompt and the "Insecure content" setting itself (the flag-based equivalent was used), Firefox and Safari, and Windows or macOS. The mock replies come from this project's own notes on the printer's API, so a real device may differ.
+**Offline build (`offline/printer-postman.html`), measured with headless Chromium 153 on Linux against local mock servers on 127.0.0.1 only:**
+
+| Case (page opened as `file://`, origin `null`) | Result |
+| --- | --- |
+| `docs/index.html` opened from disk | Fails: `Access to script at 'file:///.../js/app.js' from origin 'null' has been blocked by CORS policy` (ES modules are not loaded from `file://`). This is why the single-file build exists. |
+| Printer sends no CORS headers, normal browser | The request reaches the printer (`Origin: null`), the reply is hidden. JSON POSTs and the `XSRF-TOKEN` header are blocked at the preflight (the printer never sees the POST). The page reports "answered but unreadable" and shows the launcher. |
+| Printer sends `Access-Control-Allow-Origin: *`, or `null`, and allows `Content-Type, XSRF-TOKEN` | Everything works: probe, login, token calls, read opcodes, confirm-before-write. |
+| Printer sends no CORS headers, browser from `launch-browser.sh` | Replies readable; no preflight is sent at all; no `Origin` header is sent. |
+| Forbidden `Cookie` header, with or without the flag | Never sent. A cookie-only printer still fails for calls that need login. |
+| `docs/` served over http, and bridge mode | Re-run: direct-mode suite and bridge smoke test pass. |
+
+**Not tested:** the launcher with a visible (non-headless) window, a real printer (whether it sends CORS headers, accepts the token without the Cookie, or answers `OPTIONS` is unknown), a real GitHub Pages deployment, Chrome's local network permission prompt and the "Insecure content" setting itself (the flag-based equivalent was used), Firefox and Safari, and Windows or macOS. The mock replies come from this project's own notes on the printer's API, so a real device may differ.
