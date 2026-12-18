@@ -3,8 +3,9 @@ import {DPI_H,DPI_V,cidr,onoff} from '../data.js';
 import {resOf} from '../api.js';
 import {head,li,tileHtml} from '../ui.js';
 import {collectAll,findings,savePdf} from './report.js';
+import {isDirect} from '../mode.js';
 export async function vOverview(V,my,qs){
- V.innerHTML='<div class="wrap">'+head('Overview','Checks the printer and can save everything, with plain-English explanations, as a PDF report. Read-only: nothing is printed or changed.','<button class="btn" id="go">Check only</button> <button class="btn primary" id="gopdf">Run everything and save PDF</button>')+'<div id="ov"><div class="card empty"><p class="big">Ready when you are</p>Press <b>Run everything and save PDF</b> to read every setting and status, check the open ports, and write the PDF report.<br>Press <b>Check only</b> to just see the results here.</div></div></div>';
+ V.innerHTML='<div class="wrap">'+head('Overview','Checks the printer and can save everything, with plain-English explanations, as a PDF report. Read-only: nothing is printed or changed.','<button class="btn" id="go">Check only</button> <button class="btn primary" id="gopdf">'+(isDirect()?'Run everything and open printable report':'Run everything and save PDF')+'</button>')+'<div id="ov"><div class="card empty"><p class="big">Ready when you are</p>'+(isDirect()?'Direct mode: press <b>Run everything</b> to read every setting from the printer\'s web API and build a printable report (live status and the port check are skipped, they need raw TCP).':'Press <b>Run everything and save PDF</b> to read every setting and status, check the open ports, and write the PDF report.')+'<br>Press <b>Check only</b> to just see the results here.</div></div></div>';
  $('#go').onclick=()=>run(false);$('#gopdf').onclick=()=>run(true);
  async function run(pdf){const ov=$('#ov');const steps=[];
   const step=m=>{steps.push(m);ov.innerHTML='<div class="card"><h3>Working...</h3>'+steps.map((s,i)=>`<div class="li"><span>${i<steps.length-1?'&#10003;':'...'}</span><b style="font-weight:500">${esc(s)}</b></div>`).join('')+'</div>'};
@@ -24,5 +25,5 @@ export async function vOverview(V,my,qs){
   h+=`<div class="card"><h3>Open ports</h3>${pts.length?pts.map(q=>li(q.name+' ('+q.port+')',q.open?'Open':'Closed',q.open&&q.note?q.note:'')).join(''):li('Port check',D.ports&&D.ports.error?D.ports.error:'-')}</div></div>`;
   h+='<p class="sub" style="margin-top:16px">See <a href="#config" style="color:var(--acc)">What can be changed</a> for which of these you can edit and what each change affects.</p>';
   ov.innerHTML=h;S.D=D;const box=$('#pdfbox');
-  if(pdf)await savePdf(D,box);else{box.innerHTML='<div class="callout info" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span>Want these results, with explanations, as a PDF?</span><button class="btn primary" id="svpdf">Save PDF report</button></div>';$('#svpdf').onclick=()=>savePdf(D,box)}}
+  if(pdf)await savePdf(D,box);else{box.innerHTML='<div class="callout info" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span>Want these results, with explanations, as a PDF?</span><button class="btn primary" id="svpdf">'+(isDirect()?'Open printable report':'Save PDF report')+'</button></div>';$('#svpdf').onclick=()=>savePdf(D,box)}}
  if(qs==='run')run(false);if(qs==='pdf')run(true)}

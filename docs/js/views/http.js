@@ -2,10 +2,11 @@ import {$,esc,S,hist} from '../state.js';
 import {OPS} from '../data.js';
 import {cfg,post,ensure,parse} from '../api.js';
 import {head,resultHtml,navHtml} from '../ui.js';
+import {isDirect} from '../mode.js';
 /* ---------- custom HTTP request ---------- */
 export function vHttp(V){const f=S.fill&&S.fill.kind==='http'?S.fill.req:null;S.fill=null;
  V.innerHTML='<div class="wrap">'+head('Custom request','Build any HTTP request to the printer. Read-only calls send straight away. Anything that could change the printer asks you to confirm.')+
- `<div class="card"><label class="f">Start from a read-only call<select id="tmpl"><option value="">Choose...</option>${Object.entries(OPS).map(([o,m])=>`<option value="${o}">${esc(m.t)} (${o})</option>`).join('')}</select></label>
+ (isDirect()?'<div class="callout info">Direct mode: this request is sent by your browser. The browser will not let a page set the <code>Cookie</code> header (or <code>Host</code>, <code>Origin</code>), and a reply can only be read if the printer sends CORS headers. Write calls ask you to confirm first, exactly as in bridge mode.</div>':'')+`<div class="card"><label class="f">Start from a read-only call<select id="tmpl"><option value="">Choose...</option>${Object.entries(OPS).map(([o,m])=>`<option value="${o}">${esc(m.t)} (${o})</option>`).join('')}</select></label>
  <div class="row"><select id="method"><option>POST</option><option>GET</option><option>PUT</option><option>DELETE</option></select><input id="path" class="grow" value="/cgi-bin/api.cgi?opcode=0x100b" spellcheck="false"><button class="btn primary" id="send">Send</button></div>
  <label class="f">Body<textarea id="body" rows="7" spellcheck="false"></textarea></label>
  <details class="more" style="margin:0 0 10px"><summary>Headers</summary><div class="in"><textarea id="headers" rows="3" spellcheck="false">{"Content-Type":"application/json"}</textarea></div></details>

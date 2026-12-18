@@ -7,3 +7,19 @@ code{background:var(--code);padding:1px 5px;border-radius:5px;font:12.5px ui-mon
 details.more ul{margin:0;padding-left:20px}
 details.more li{margin:6px 0}
 @media(max-width:700px){header{flex-wrap:wrap;height:auto;padding:8px 12px}}
+/* Connection page: mode switch, test steps, verdict */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+.seg button{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;cursor:pointer;display:grid;gap:2px}
+.seg button small{color:var(--mut)}
+.seg button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.seg button:hover{border-color:var(--acc)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.steps .pstep{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+.steps .pstep:last-of-type{border:0}
+.steps .pstep .bdg{flex:none;min-width:74px;text-align:center}
+.steps .pstep p{margin:3px 0 0;color:var(--mut);font-size:13.5px}
+.steps .pstep.skip{opacity:.7}
+ul.rem{margin:0;padding-left:20px}ul.rem li{margin:6px 0}
+.card ul{margin:6px 0 0;padding-left:20px}.card ul li{margin:5px 0}
+button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:700px){.seg,.two{grid-template-columns:1fr}}

@@ -1,6 +1,8 @@
 import {$,esc,S} from '../state.js';
 import {cfg,tport,post} from '../api.js';
 import {head} from '../ui.js';
+import {isDirect} from '../mode.js';
+import {WHY_TCP} from '../direct.js';
 /* ---------- dummy ticket ---------- */
 function ticketLines(cols,title){const sep='-'.repeat(cols),two=(l,r)=>l+r.padStart(cols-l.length),d=new Date(),p=n=>String(n).padStart(2,'0');
  const now=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
@@ -16,7 +18,7 @@ export function vTicket(V){
  `<div class="tk"><div class="card"><label class="f">Title<input id="tkTitle" value="DUMMY TICKET" maxlength="24" spellcheck="false"></label>
   <label class="f">Characters per line<select id="tkCols"><option value="48">48 (80 mm paper)</option><option value="32">32 (58 mm paper)</option></select></label>
   <label><input type="checkbox" id="tkCut" checked style="padding:0"> Cut paper after printing</label>
-  <div class="row" style="margin-top:16px"><button class="btn primary" id="tkPrint">Print on this printer...</button></div>
+  <div class="row" style="margin-top:16px"><button class="btn primary" id="tkPrint">Print on this printer...</button></div>${isDirect()?`<div class="callout warn" style="margin-top:12px"><b>Printing is not available in direct mode.</b><br>${esc(WHY_TCP)} You can still preview, download the .bin or copy the hex. To print the file from a terminal: <code>nc PRINTER_IP 9100 &lt; dummy_ticket.bin</code>. Or <button class="btn" data-mode="bridge">use bridge mode</button> to print from here.</div>`:''}
   <div class="row"><button class="btn" id="tkBin">Download .bin</button><button class="btn" id="tkHex">Copy hex</button></div>
   <p class="sub" id="tkNote"></p><div id="tkOut"></div>
   <p class="sub" style="font-size:12.5px">The preview assumes the printer fits this many characters per line. That was not measured on your printers, so a real print may wrap or space differently.</p></div>
@@ -28,7 +30,8 @@ export function vTicket(V){
  ['tkTitle','tkCols','tkCut'].forEach(i=>$('#'+i).oninput=draw);$('#host').oninput=draw;draw();
  $('#tkHex').onclick=()=>{navigator.clipboard.writeText(hexOf(S.tk));$('#tkHex').textContent='Copied';setTimeout(()=>$('#tkHex').textContent='Copy hex',1200)};
  $('#tkBin').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array(S.tk)]));a.download='dummy_ticket.bin';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
- $('#tkPrint').onclick=async()=>{const bytes=S.tk,host=cfg().host;
+ if(isDirect()){$('#tkPrint').disabled=true;$('#tkPrint').title='Needs bridge mode: '+WHY_TCP}
+ $('#tkPrint').onclick=async()=>{if(isDirect())return;const bytes=S.tk,host=cfg().host;
   if(!confirm('This will PRINT a test ticket on '+host+' and use paper'+($('#tkCut').checked?' (it will also cut)':'')+'.\n\nContinue?'))return;
   $('#tkOut').innerHTML='<div class="callout info">Sending...</div>';
   const r=await post('/api/tcp',{...cfg(),port:tport(),hex:hexOf(bytes),wait_ms:500,confirmed:true});

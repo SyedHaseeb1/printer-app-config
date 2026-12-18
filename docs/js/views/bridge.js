@@ -1,11 +1,66 @@
+// The Connection page: mode switch (Direct / Bridge), the "Test printer" panel for direct mode,
+// the bridge address and setup help for bridge mode, and the first-run card.
 import {$,esc,S} from '../state.js';
 import {B,DEFAULT_BASE,bridgeBase,setBridgeBase,checkBridge,pageOrigin} from '../bridge.js';
 import {head} from '../ui.js';
+import {isDirect} from '../mode.js';
+import {runProbe} from '../probe.js';
 
 const CMD='python3 printer_postman.py';
 const cmdBox=(id,t)=>`<div class="cmd"><pre id="${id}">${esc(t)}</pre><button class="btn" data-copy="${id}">Copy</button></div>`;
+const LV={ok:'OK',warn:'Warning',bad:'Problem',skip:'Skipped',info:'Note'};
+const FS={yes:['yes','Works'],partial:['med','Partly'],maybe:['unk','Not known'],no:['no','Not possible']};
 
-export function vBridge(V){
+const modeSwitch=()=>{const d=isDirect();return `<div class="seg" role="group" aria-label="Mode">
+ <button class="${d?'on':''}" data-mode="direct" aria-pressed="${d}"><b>Direct</b><small>This page calls the printer itself. No Python.</small></button>
+ <button class="${d?'':'on'}" data-mode="bridge" aria-pressed="${!d}"><b>Bridge</b><small>A Python program on this computer calls the printer.</small></button></div>`};
+
+export const firstRunLines=()=>`<ul>
+ <li><b>Works:</b> reading the printer's web API (model, versions, network, print settings, print log) and sending your own requests, with a confirmation before anything that could change settings.</li>
+ <li><b>Needs the printer's help:</b> the printer must send CORS headers, otherwise the browser hides every reply from this page.</li>
+ <li><b>On https (GitHub Pages):</b> the browser blocks calls to a plain http printer unless you allow "Insecure content" for this site, or open the page from http://localhost.</li>
+ <li><b>Cannot work in a browser:</b> raw port 9100 (live status, ESC/POS bytes, ticket printing), the port check, and login if the printer insists on the Cookie header.</li>
+ <li><b>Not sure?</b> Run the test: it checks each of these against your printer and tells you what to change.</li></ul>`;
+
+export function vFirstRun(V){
+ V.innerHTML='<div class="wrap">'+head('Welcome','Printer Postman, direct mode: this page talks to your printer straight from the browser, with no Python.')+
+ `<div class="card"><h3>Before you start</h3>${firstRunLines()}
+  <div class="row" style="margin-top:14px"><button class="btn primary" id="frTest">Test printer</button><span class="sub" style="margin:0">Enter the printer's IP address in the box at the top first.</span></div><p class="sub" id="frMsg" style="color:var(--bad)"></p></div></div>`;
+ $('#frTest').onclick=()=>{if(!$('#host').value.trim()){$('#frMsg').textContent='Type the printer IP address in the box at the top first.';$('#host').focus();return}location.hash='#bridge?test'}}
+
+function stepHtml(s){return `<div class="pstep ${s.level}"><span class="bdg ${({ok:'yes',warn:'unk',bad:'high',skip:'no',info:'no'})[s.level]}">${LV[s.level]}</span><div><b>${esc(s.id.charAt(0))}) ${esc(s.title)}</b><p>${esc(s.text)}</p></div></div>`}
+function verdictHtml(v){
+ return `<h2>What this means</h2><div class="callout ${v.level}"><b>${esc(v.title)}</b><br>${esc(v.summary)}</div>
+ <div class="card"><table class="t"><tr><th>Feature</th><th>In direct mode</th><th>Why</th></tr>${v.features.map(f=>`<tr><td>${esc(f.name)}</td><td><span class="bdg ${FS[f.state][0]}">${FS[f.state][1]}</span></td><td>${esc(f.why)}</td></tr>`).join('')}</table></div>
+ <h2>What to try</h2><div class="card"><ul class="rem">${v.remedies.map(r=>`<li>${esc(r)}</li>`).join('')}</ul></div>`}
+
+function directPanel(el,qs){
+ const o=pageOrigin();
+ el.innerHTML=`<div class="callout info">${esc('Direct mode: every printer call is made by your browser with fetch(). The page is '+(o==='null'?'a local file':o)+'.')}</div>
+ <div class="card"><h3>What to expect</h3>${firstRunLines()}</div>
+ <div class="card"><h3>Test printer</h3>
+  <p class="sub">Checks, step by step, what this page can really do with the printer typed in the box at the top. It sends only read-only requests (the model name, and with a login test also the versions). Nothing is changed or printed.</p>
+  <div class="two"><label class="f">Web user<input id="ptUser" value="${esc($('#user').value)}" spellcheck="false"></label><label class="f">Web password (optional, never stored)<input id="ptPass" type="password" autocomplete="off" placeholder="(empty)"></label></div>
+  <label><input type="checkbox" id="ptLogin" style="padding:0"> Include a login test</label>
+  <div class="row" style="margin-top:12px"><button class="btn primary" id="ptRun">Test printer</button><span class="sub" id="ptTarget" style="margin:0"></span></div>
+  <div id="ptOut"></div></div>`;
+ $('#ptPass').oninput=()=>{if($('#ptPass').value)$('#ptLogin').checked=true};
+ const target=()=>({host:$('#host').value.trim(),port:+$('#hport').value||80});
+ const showT=()=>{const t=target();$('#ptTarget').textContent=t.host?'Target: http://'+t.host+':'+t.port:'No printer address yet. Enter it at the top.'};showT();
+ let running=false;
+ const go=async()=>{if(running)return;const t=target();if(!t.host){showT();$('#host').focus();return}
+  running=true;$('#ptRun').disabled=true;showT();const out=$('#ptOut');delete out.dataset.verdict;
+  const draw=(steps,busy)=>{out.innerHTML='<h2>Steps</h2><div class="card steps">'+steps.map(stepHtml).join('')+(busy?'<p class="sub">Testing...</p>':'')+'</div>'};
+  draw([],true);
+  const res=await runProbe({...t,user:$('#ptUser').value,password:$('#ptPass').value,login:$('#ptLogin').checked},(s,all)=>draw(all,true));
+  draw(res.steps,false);out.insertAdjacentHTML('beforeend',verdictHtml(res.verdict));
+  out.dataset.verdict=res.verdict.level;$('#ptPass').value='';
+  running=false;$('#ptRun').disabled=false};
+ $('#ptRun').onclick=go;
+ if(qs==='test'&&target().host)go();
+}
+
+function bridgePanel(el){
  const o=pageOrigin(),ok=B.status==='ok',origin=o==='null'?'https://YOUR-NAME.github.io':o;
  const state={
   ok:['ok','<b>Connected.</b> The bridge at '+esc(bridgeBase())+' answered.'],
@@ -16,8 +71,7 @@ export function vBridge(V){
   mixed:['warn','<b>The browser blocks this address.</b><br>'+esc(B.msg)],
   wrong:['warn','<b>That is not the bridge.</b><br>'+esc(B.msg)]
  }[B.status]||['info',''];
- V.innerHTML='<div class="wrap">'+head('Bridge','This page runs in your browser. A browser cannot open raw TCP sockets or set the Cookie header, and this printer needs both, so a small Python program on your computer (the bridge) talks to the printer for it. Nothing in this page contacts a printer directly.',
-   '<button class="btn primary" id="brRetry">Check again</button>')+
+ el.innerHTML=`<div class="callout info">Bridge mode: a small Python program on your computer (the bridge) talks to the printer. It can do the two things a browser cannot: raw TCP on port 9100 (live status, ESC/POS, ticket printing, port check) and the Cookie header. It is optional. <button class="btn" id="brRetry">Check again</button></div>`+
   `<div class="callout ${state[0]}" id="brState">${state[1]}</div>`+
   (ok?'':`<div class="card"><h3>1. Start the bridge on this computer</h3>
    <p class="sub">Download <code>printer_postman.py</code> from the project (Python 3, nothing to install) and run it in a terminal:</p>
@@ -32,11 +86,15 @@ export function vBridge(V){
   `<details class="more"><summary>What to expect, and what is not possible</summary><div class="in"><ul>
    <li>Chrome and Edge may ask to allow this site to "access devices on your local network" the first time. Choose Allow, otherwise the bridge cannot be reached.</li>
    <li>The bridge refuses every website that is not on its allowed list, and only ever talks to private LAN addresses. While it runs, a listed website can send requests to printers on your LAN through it, so list only sites you trust and stop the bridge when you are done.</li>
-   <li>This page cannot reach a printer without the bridge. A page served over https also cannot call a plain http printer or bridge on another machine.</li>
-   <li>The PDF report is built by the bridge using Chromium or Chrome on its computer. Without one, you get a printable page instead.</li></ul></div></details></div>`;
+   <li>In bridge mode this page cannot reach a printer without the bridge. A page served over https also cannot call a plain http bridge on another machine.</li>
+   <li>The PDF report is built by the bridge using Chromium or Chrome on its computer. Without one, you get a printable page instead.</li></ul></div></details>`;
  const recheck=async()=>{await checkBridge();S.render()};
  $('#brRetry').onclick=recheck;
  $('#brSave').onclick=async()=>{try{setBridgeBase($('#brUrl').value)}catch(e){$('#brErr').textContent=e.message;return}await recheck()};
  $('#brReset').onclick=async()=>{setBridgeBase(DEFAULT_BASE);await recheck()};
- V.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText($('#'+b.dataset.copy).textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1200)});
+ el.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText($('#'+b.dataset.copy).textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1200)});
 }
+
+export function vConnection(V,qs){
+ V.innerHTML='<div class="wrap">'+head('Connection','Choose how this page talks to the printer. The choice is remembered in this browser.')+modeSwitch()+'<div id="modeBody"></div></div>';
+ const el=$('#modeBody');isDirect()?directPanel(el,qs):bridgePanel(el)}

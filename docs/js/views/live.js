@@ -1,9 +1,12 @@
 import {$,esc,S} from '../state.js';
 import {tq} from '../api.js';
-import {head,tileHtml} from '../ui.js';
+import {head,tileHtml,blockedHtml} from '../ui.js';
+import {isDirect} from '../mode.js';
+import {WHY_TCP} from '../direct.js';
 const byte=r=>(r&&r.bytes&&r.bytes.length)?r.bytes[0]:null;
 async function liveRead(){const o={};for(const [k,h] of [['s1','10 04 01'],['s2','10 04 02'],['s3','10 04 03'],['s4','10 04 04']]){const r=await tq(h);if(r&&r.error){o.err=r.error;return o}o[k]=byte(r)}return o}
-export function tiles(o){if(o.err)return [{l:'Raw print port',s:'bad',t:'Unreachable',n:o.err}];
+export function tiles(o){if(o.direct)return [{l:'Raw print port',s:'na',t:'Needs bridge mode',n:WHY_TCP}];
+ if(o.err)return [{l:'Raw print port',s:'bad',t:'Unreachable',n:o.err}];
  const T=[];const add=(l,s,t,n)=>T.push({l,s,t,n:n||''});
  const none=(l)=>add(l,'na','No reply','The printer did not answer. It may be busy printing.');
  if(o.s1===null)none('Connection');else add('Connection',(o.s1&8)?'bad':'ok',(o.s1&8)?'Offline':'Online');
@@ -11,7 +14,9 @@ export function tiles(o){if(o.err)return [{l:'Raw print port',s:'bad',t:'Unreach
  if(o.s3===null)none('Errors');else add('Errors',(o.s3&0x68)?'bad':'ok',(o.s3&0x68)?'Error':'None',[(o.s3&8)&&'cutter/mechanical error',(o.s3&0x20)&&'unrecoverable error',(o.s3&0x40)&&'recoverable error'].filter(Boolean).join(', '));
  if(o.s4===null)none('Paper');else add('Paper',(o.s4&0x60)?'bad':((o.s4&0x0c)?'warn':'ok'),(o.s4&0x60)?'Out of paper':((o.s4&0x0c)?'Running low':'OK'));
  return T}
-export async function vLive(V,my){V.innerHTML='<div class="wrap">'+head('Live status','What the printer reports right now over its raw print port. Read-only.','<button class="btn" id="again">Refresh</button>')+'<div id="out"><div class="card muted">Asking the printer...</div></div></div>';
+export async function vLive(V,my){
+ if(isDirect()){V.innerHTML='<div class="wrap">'+blockedHtml('Live status','What the printer reports right now over its raw print port.',WHY_TCP+' Online or offline, cover, errors, paper and the identity read from the raw port all come from that socket. The web API pages (Model and serial, Versions, Print log) still work.')+'</div>';return}
+ V.innerHTML='<div class="wrap">'+head('Live status','What the printer reports right now over its raw print port. Read-only.','<button class="btn" id="again">Refresh</button>')+'<div id="out"><div class="card muted">Asking the printer...</div></div></div>';
  $('#again').onclick=()=>S.render();const o=await liveRead();if(my!==S.rid)return;
  let h=tileHtml(tiles(o));
  h+='<h2>Identity (from the raw port)</h2><div class="card" id="ident"><span class="muted">Reading...</span></div>';
