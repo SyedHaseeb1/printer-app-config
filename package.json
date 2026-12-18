@@ -1,0 +1,22 @@
+{
+  "name": "printer-control-app",
+  "version": "1.0.0",
+  "description": "Thermal printer control application",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "install-deps": "npm install --workspaces",
+    "dev": "npm run dev --workspaces",
+    "build": "npm run build --workspaces && npm run copy-frontend",
+    "copy-frontend": "mkdir -p backend/dist/public && cp -r frontend/dist/* backend/dist/public/",
+    "start": "NODE_ENV=production npm start -w backend"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}
